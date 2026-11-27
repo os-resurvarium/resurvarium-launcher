@@ -1,0 +1,123 @@
+// The whole page on a stand-in DOM: every phase, a long job's progress and every failure in every language.
+//     node tests/ui/page_test.mjs        (tests/test_ui.py runs it when Node.js is installed)
+
+function element(id) {
+  const classes = new Set();
+  const node = {
+    id, textContent: '', value: '', disabled: false, dataset: {}, style: {}, children: [],
+    classList: {
+      add: (...names) => names.forEach(name => classes.add(name)),
+      remove: (...names) => names.forEach(name => classes.delete(name)),
+      toggle: (name, on) => ((on ?? !classes.has(name)) ? classes.add(name) : classes.delete(name)),
+      contains: name => classes.has(name),
+    },
+    replaceChildren: (...items) => { node.children = items; },
+    append: (...items) => node.children.push(...items),
+    appendChild: item => node.children.push(item),
+    addEventListener: () => {},
+    setAttribute: () => {},
+    removeAttribute: () => {},
+    querySelector: () => element(''),
+    querySelectorAll: () => [],
+    getContext: () => null,
+    focus: () => {},
+  };
+  return node;
+}
+
+async function load() {
+  const nodes = new Map();
+  const sent = [];
+  let listener = null;
+  const document = {
+    documentElement: element('html'),
+    getElementById: id => nodes.get(id) || nodes.set(id, element(id)).get(id),
+    querySelectorAll: () => [],
+    querySelector: () => element(''),
+    createElement: tag => element(tag),
+    addEventListener: () => {},
+  };
+  const window = {
+    chrome: {webview: {postMessage: message => sent.push(message), addEventListener: (_, handler) => { listener = handler; }}},
+    addEventListener: () => {},
+  };
+  Object.assign(globalThis, {
+    document, window, Option: function Option(text, value) { this.text = text; this.value = value; },
+    setInterval: () => 0, clearInterval: () => {}, requestAnimationFrame: () => 0, Image: function Image() {},
+  });
+  await import('../../ui/app/main.js');
+  const {TEXTS} = await import('../../ui/app/page/i18n.js');
+  return {
+    texts: TEXTS,
+    text: id => document.getElementById(id).textContent,
+    node: id => document.getElementById(id),
+    send: message => listener({data: message}),
+    sent,
+  };
+}
+
+function state(phase, extra = {}) {
+  return {
+    type: 'state', version: '1.2.0', phase, problem: '', job: '',
+    game: {path: 'D:\\Resurvarium\\Survarium', source: 'D:\\Steam\\steamapps\\common\\Survarium', build_ok: true,
+           installed: phase !== 'setup'},
+    setup: {files: 3, removals: 0, download_bytes: 0, copy_bytes: 23 * 2 ** 30, free_bytes: 10 * 2 ** 30, linked: false},
+    update: {checked_online: true, signed: true, launcher: {}, mods: {}, error: ''},
+    settings: {voice: 'auto', hide: true, visual_patch: false, ui_lang: 'en'},
+    patch: {active: false, problem: '', checking: false},
+    source: {moved: false, rebuild: false, from: '', own_bytes: 0},
+    art: false,
+    ...extra,
+  };
+}
+
+let failures = 0;
+function expect(ok, what) {
+  console.log((ok ? 'ok   ' : 'FAIL ') + what);
+  failures += ok ? 0 : 1;
+}
+
+const page = await load();
+expect(page.sent.some(message => message.cmd === 'ready'), 'the page tells native it is ready');
+
+page.send(state('setup'));
+expect(page.text('p_detail').includes('23 GB') && page.text('p_detail').includes('10 GB free'),
+       'a copy to another drive names its size and the free space: ' + page.text('p_detail'));
+page.send(state('setup', {setup: {files: 3, removals: 0, download_bytes: 0, copy_bytes: 0, free_bytes: 1, linked: true}}));
+expect(page.text('p_detail') === page.texts.en.setup_linked, 'a linked setup needs no space');
+
+page.send(state('working', {job: 'setup'}));
+page.send({type: 'progress', stage: 'copying', done: 2 ** 30, total: 4 * 2 ** 30});
+expect(page.text('p_text') === 'Copying game files… 25%', 'a copy shows its stage and share: ' + page.text('p_text'));
+expect(page.text('p_detail').startsWith('1 GB of 4 GB'), 'and the bytes: ' + page.text('p_detail'));
+expect(page.node('p_fill').style.width === '25.0%', 'the bar follows: ' + page.node('p_fill').style.width);
+expect(page.text('play_label') === page.texts.en.cancel && !page.node('b_play').disabled, 'a copy can be cancelled');
+page.send({type: 'progress', stage: 'linking', done: 40, total: 120});
+expect(page.text('p_detail') === '40 of 120 files', 'links are counted in files: ' + page.text('p_detail'));
+page.send({type: 'progress', stage: 'swapping', done: 1, total: 5});
+expect(page.text('play_label') === page.texts.en.wait && page.node('b_play').disabled,
+       'the swap cannot be cancelled (it runs to the end or is undone)');
+
+for (const problem of ['space', 'download', 'write', 'folder', 'steam_files', 'game_running']) {
+  for (const language of Object.keys(page.texts)) {
+    expect(Boolean(page.texts[language]['problem_' + problem]), `${language}: a text for the failure "${problem}"`);
+  }
+  page.send(state('update', {problem}));
+  expect(page.text('p_detail') !== '' && !page.text('p_detail').includes('{') &&
+         page.node('p_detail').classList.contains('warn'), `"${problem}" is shown as a warning: ${page.text('p_detail')}`);
+}
+
+const moved = state('ready', {source: {moved: true, rebuild: true, from: 'C:\\Steam', own_bytes: 23 * 2 ** 30}});
+page.send(moved);
+const row = page.node('updates').children[0];
+expect(row && row.children[0].textContent.includes('23 GB') && row.children[1].textContent === page.texts.en.rebuild,
+       'Steam moved the game: the folder\'s own size and a Rebuild button');
+
+for (const language of Object.keys(page.texts)) {
+  // mode and league names are the game's own English names (shared through the English table)
+  const missing = Object.keys(page.texts.en).filter(key => !/^(mode|league)_/.test(key) && !(key in page.texts[language]));
+  expect(missing.length === 0, `${language}: every text translated` + (missing.length ? ' (missing ' + missing.join(', ') + ')' : ''));
+}
+
+console.log(failures ? `${failures} FAILED` : 'all passed');
+process.exit(failures ? 1 : 0);

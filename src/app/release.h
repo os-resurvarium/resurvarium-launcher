@@ -1,0 +1,47 @@
+// Signed releases (docs/release.md): the launcher installs only what the release key signed.
+#pragma once
+#include <windows.h>
+#include <array>
+#include <filesystem>
+#include <string>
+
+namespace release {
+
+// X || Y of the P-256 point.
+using PublicKey = std::array<unsigned char, 64>;
+
+struct Release {
+    bool valid = false;
+    // no_key unsigned malformed_signature signature_mismatch format malformed rollback
+    std::string why;
+    std::string detail;
+    std::string body;
+    long long sequence = 0;
+    std::string launcher_version;
+    std::string launcher_url;
+    long long launcher_size = 0;
+    std::string launcher_sha256;
+    std::string exe_sha256;
+    std::string files_url;  // empty: no file list, only the exe is checked
+    long long files_size = 0;
+    std::string files_sha256;
+};
+
+// Number by number: older("1.2.9", "1.2.10") is true.
+bool older(const std::string& mine, const std::string& theirs);
+
+// `newest_seen` is the highest sequence this PC accepted.
+Release verify(const std::string& launcher_json, long long newest_seen);
+
+// Tests sign with a test key.
+Release verify_with_key(const std::string& launcher_json, long long newest_seen, const PublicKey* key);
+
+const PublicKey* embedded_key();  // null without LAUNCHER_RELEASE_KEY
+
+// The running exe becomes <exe>.old; on failure nothing changed.
+bool install_launcher(const Release& release, std::string& error, bool start = true);
+
+// --updated <pid>: waits for the old launcher to end, then removes <exe>.old.
+void after_update(const std::wstring& command_line);
+
+}  // namespace release

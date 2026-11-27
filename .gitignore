@@ -1,0 +1,9 @@
+build/
+build-analyze/
+build-fuzz/
+third_party/webview2/
+__pycache__/
+# signing keys and the game's files
+*.pem
+*.pfx
+*.db

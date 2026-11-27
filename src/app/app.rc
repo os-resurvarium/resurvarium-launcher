@@ -1,0 +1,76 @@
+// The launcher's icon, manifest, version information and built-in page.
+#include <winres.h>
+#include "resource.h"
+#include "version.h"
+#include "proxy_path.h"
+
+IDI_APP ICON "..\\..\\ui\\app\\app.ico"
+1 24 "app.manifest"  // RT_MANIFEST
+
+IDR_INDEX_HTML RCDATA "..\\..\\ui\\app\\index.html"
+IDR_APP_CSS RCDATA "..\\..\\ui\\app\\app.css"
+IDR_LOGO_PNG RCDATA "..\\..\\ui\\app\\logo.png"
+IDR_MAIN_JS RCDATA "..\\..\\ui\\app\\main.js"
+IDR_PAGE_ACCOUNT_JS RCDATA "..\\..\\ui\\app\\page\\account.js"
+IDR_PAGE_BRIDGE_JS RCDATA "..\\..\\ui\\app\\page\\bridge.js"
+IDR_PAGE_DIALOG_JS RCDATA "..\\..\\ui\\app\\page\\dialog.js"
+IDR_PAGE_DOCK_JS RCDATA "..\\..\\ui\\app\\page\\dock.js"
+IDR_PAGE_DOM_JS RCDATA "..\\..\\ui\\app\\page\\dom.js"
+IDR_PAGE_FORMAT_JS RCDATA "..\\..\\ui\\app\\page\\format.js"
+IDR_PAGE_HEADER_JS RCDATA "..\\..\\ui\\app\\page\\header.js"
+IDR_PAGE_I18N_JS RCDATA "..\\..\\ui\\app\\page\\i18n.js"
+IDR_PAGE_NOTICES_JS RCDATA "..\\..\\ui\\app\\page\\notices.js"
+IDR_PAGE_PHASES_JS RCDATA "..\\..\\ui\\app\\page\\phases.js"
+IDR_PAGE_PLAYER_CARD_JS RCDATA "..\\..\\ui\\app\\page\\player_card.js"
+IDR_PAGE_SERVER_VIEW_JS RCDATA "..\\..\\ui\\app\\page\\server_view.js"
+IDR_PAGE_SETTINGS_JS RCDATA "..\\..\\ui\\app\\page\\settings.js"
+IDR_PAGE_STORE_JS RCDATA "..\\..\\ui\\app\\page\\store.js"
+IDR_PAGE_TABS_JS RCDATA "..\\..\\ui\\app\\page\\tabs.js"
+IDR_SOLDIER_BODY_JS RCDATA "..\\..\\ui\\app\\soldier\\body.js"
+IDR_SOLDIER_CAMERA_JS RCDATA "..\\..\\ui\\app\\soldier\\camera.js"
+IDR_SOLDIER_CONFIG_JS RCDATA "..\\..\\ui\\app\\soldier\\config.js"
+IDR_SOLDIER_FILES_JS RCDATA "..\\..\\ui\\app\\soldier\\files.js"
+IDR_SOLDIER_FORMATS_JS RCDATA "..\\..\\ui\\app\\soldier\\formats.js"
+IDR_SOLDIER_ICONS_JS RCDATA "..\\..\\ui\\app\\soldier\\icons.js"
+IDR_SOLDIER_MATRIX_JS RCDATA "..\\..\\ui\\app\\soldier\\matrix.js"
+IDR_SOLDIER_RENDERER_JS RCDATA "..\\..\\ui\\app\\soldier\\renderer.js"
+IDR_SOLDIER_SKELETON_JS RCDATA "..\\..\\ui\\app\\soldier\\skeleton.js"
+IDR_SOLDIER_SOLDIER_JS RCDATA "..\\..\\ui\\app\\soldier\\soldier.js"
+IDR_SOLDIER_SURFACES_JS RCDATA "..\\..\\ui\\app\\soldier\\surfaces.js"
+IDR_SOLDIER_WEAPON_JS RCDATA "..\\..\\ui\\app\\soldier\\weapon.js"
+IDR_SOLDIER_WORKSHOP_JS RCDATA "..\\..\\ui\\app\\soldier\\workshop.js"
+IDR_TEXTS_EN_JS RCDATA "..\\..\\ui\\app\\texts\\en.js"
+IDR_TEXTS_RU_JS RCDATA "..\\..\\ui\\app\\texts\\ru.js"
+IDR_TEXTS_UK_JS RCDATA "..\\..\\ui\\app\\texts\\uk.js"
+IDR_FONT_PLAY_400_LATIN RCDATA "..\\..\\ui\\fonts\\Play-400-latin.woff2"
+IDR_FONT_PLAY_400_CYRILLIC RCDATA "..\\..\\ui\\fonts\\Play-400-cyrillic.woff2"
+IDR_FONT_PLAY_700_LATIN RCDATA "..\\..\\ui\\fonts\\Play-700-latin.woff2"
+IDR_FONT_PLAY_700_CYRILLIC RCDATA "..\\..\\ui\\fonts\\Play-700-cyrillic.woff2"
+IDR_FONT_RUSSO_LATIN RCDATA "..\\..\\ui\\fonts\\RussoOne-400-latin.woff2"
+IDR_FONT_RUSSO_CYRILLIC RCDATA "..\\..\\ui\\fonts\\RussoOne-400-cyrillic.woff2"
+IDR_PROXY_DLL RCDATA PROXY_DLL_PATH
+
+1 VERSIONINFO
+FILEVERSION LAUNCHER_VERSION_COMMAS
+PRODUCTVERSION LAUNCHER_VERSION_COMMAS
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Resurvarium"
+            VALUE "FileDescription", "Resurvarium Launcher"
+            VALUE "FileVersion", LAUNCHER_VERSION
+            VALUE "ProductName", "Resurvarium Launcher"
+            VALUE "ProductVersion", LAUNCHER_VERSION
+            VALUE "LegalCopyright", "Unofficial fan project, not connected to VG Entertainment"
+            VALUE "OriginalFilename", "ResurvariumLauncher.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

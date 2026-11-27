@@ -1,0 +1,32 @@
+// The launcher's settings: %LOCALAPPDATA%\Resurvarium\launcher.cfg.
+#pragma once
+#include <filesystem>
+#include <map>
+#include <string>
+
+#include "endpoints.h"
+
+namespace settings {
+
+struct Settings {
+    std::string game_path;     // empty: look in Steam's libraries
+    std::string install_path;  // empty: beside the source
+    long long installed_release = 0;
+    std::string voice = "auto";  // auto: the language the original launcher stored
+    bool hide = true;
+    bool visual_patch = false;
+    std::string ui_lang;  // empty: from Windows' language
+    std::string server = DEFAULT_SERVER;  // only in the file: test servers
+    std::string site = DEFAULT_SITE;      // only in the file
+    long long checked = 0;  // unix seconds
+    long long release_sequence = 0;  // a lower one is refused (rollback)
+    // encrypted for this Windows user (DPAPI); the password is never kept
+    std::string email;
+    std::string token;
+};
+
+std::filesystem::path data_folder();
+Settings load();
+void save(const Settings& values);
+
+}  // namespace settings

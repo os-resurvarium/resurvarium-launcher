@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Resurvarium</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header class="bar" id="titlebar">
+    <div class="brand"><img class="logo" src="logo.png" alt=""><span class="mark">RESURVARIUM</span><span class="sub" data-t="launcher">Launcher</span></div>
+    <nav class="links">
+      <button class="link hidden" id="l_site" data-t="website">Website</button>
+      <button class="link hidden" id="l_community">Discord</button>
+    </nav>
+    <div class="status" id="server">
+      <span class="dot" id="s_dot"></span><b id="s_state">…</b>
+      <span class="num"><b id="s_online">–</b> <span data-t="online">online</span></span>
+      <span class="num"><b id="s_matches">–</b> <span data-t="matches">matches</span></span>
+    </div>
+    <div class="win">
+      <select id="ui_lang" aria-label="Language">
+        <option value="en">EN</option><option value="ru">RU</option><option value="uk">UK</option>
+      </select>
+      <button class="icon" id="b_settings" aria-label="Settings" data-tip="settings">
+        <svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm7.4-2.5.1-1-.1-1 2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11l-.1 1 .1 1-2 1.6 2 3.4 2.4-1c.5.4 1.1.7 1.7 1l.4 2.5h4l.4-2.5c.6-.3 1.2-.6 1.7-1l2.4 1 2-3.4Z"/></svg>
+      </button>
+      <button class="icon" id="b_min" aria-label="Minimize"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button class="icon close" id="b_close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <section class="feature" id="feature">
+      <div class="tabs" role="tablist">
+        <button class="tab on" role="tab" aria-selected="true" data-tab="news" data-t="news">News</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="players" data-t="tab_players">Players online</button>
+        <button class="tab" role="tab" aria-selected="false" data-tab="stats" data-t="tab_stats">My stats</button>
+      </div>
+      <p class="notice hidden" id="s_maint"></p>
+      <div class="pane" id="pane_news" role="tabpanel">
+        <div class="story">
+          <h1 id="f_title"></h1>
+          <p class="summary" id="f_summary"></p>
+          <p class="body" id="f_body"></p>
+          <button class="more hidden" id="f_more" data-t="more">Read more</button>
+        </div>
+        <div class="list" id="news_list"></div>
+      </div>
+      <div class="pane hidden" id="pane_players" role="tabpanel">
+        <p class="pane_head" id="pl_head"></p>
+        <div class="rows" id="pl_rows"></div>
+      </div>
+      <div class="pane hidden" id="pane_stats" role="tabpanel">
+        <div class="tiles" id="st_tiles"></div>
+        <p class="kicker" data-t="last_matches">Last matches</p>
+        <div class="rows" id="st_last"></div>
+      </div>
+    </section>
+    <aside class="player hidden" id="player">
+      <div class="figure" id="figure">
+        <img class="crown hidden" id="p_crown" data-icon="premium" alt="">
+        <div class="hero_pic" id="hero_pic"></div>
+        <canvas class="soldier" id="soldier"></canvas>
+      </div>
+      <div class="plate">
+        <div class="plate_top"><span class="lvl" id="h_level"></span><b id="h_name"></b>
+          <span class="premium hidden" id="p_premium" data-t="premium">Premium</span></div>
+        <div class="xp"><div class="xp_fill" id="h_xp"></div></div>
+        <div class="plate_line"><small id="h_xp_text"></small>
+          <small class="faction" id="p_faction_line"><span id="p_faction"></span> · <b id="p_faction_level"></b></small></div>
+      </div>
+      <div class="wallet">
+        <div><img data-icon="silver" alt=""><b id="a_silver">–</b></div>
+        <div><img data-icon="gold" alt=""><b id="a_gold">–</b></div>
+        <div><img data-icon="details" alt=""><b id="a_details">–</b></div>
+        <div><img data-icon="league" alt=""><b id="a_tokens">–</b></div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="dock">
+    <div class="progress">
+      <div class="updates" id="updates" role="status" aria-live="polite" hidden></div>
+      <div class="line"><b id="p_text" data-t="checking">Checking game version…</b><span id="p_detail"></span></div>
+      <div class="track"><div class="fill" id="p_fill"></div></div>
+      <div class="meta"><span id="m_game"></span><span id="m_version"></span></div>
+    </div>
+    <div class="play_box">
+      <label class="switch patch_switch hidden" id="patch_box"><input type="checkbox" role="switch" id="set_patch"><span data-t="visual_patch">Experimental renderer settings</span></label>
+      <p class="patch_note hidden" id="patch_note" role="status" aria-live="polite"></p>
+      <button class="play" id="b_play" disabled><span id="play_label" data-t="wait">Please wait</span></button>
+    </div>
+  </footer>
+
+  <div class="drawer hidden" id="settings" role="dialog" aria-labelledby="set_title">
+    <div class="drawer_in">
+      <div class="drawer_head"><h2 id="set_title" data-t="settings">Settings</h2>
+        <button class="icon" id="b_set_close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <div class="field"><span data-t="account">Account</span>
+        <div class="row"><code id="set_account">–</code><button class="btn" id="b_sign_out" data-t="sign_out">Sign out</button></div></div>
+      <label class="field"><span data-t="game_folder">Game folder</span>
+        <div class="row"><code id="set_folder">–</code><button class="btn" id="b_folder" data-t="change">Change</button></div>
+        <small data-t="game_folder_hint">The launcher's own game folder, built from your Steam copy.</small></label>
+      <label class="field"><span data-t="source">Steam copy (only read)</span>
+        <div class="row"><code id="set_source">–</code><button class="btn" id="b_source" data-t="change">Change</button></div></label>
+      <label class="field"><span data-t="voice">Voice language in matches</span>
+        <select id="set_voice"></select></label>
+      <label class="check"><input type="checkbox" id="set_hide"><span data-t="hide">Hide the launcher while playing</span></label>
+      <div class="actions">
+        <button class="btn" id="b_logs" data-t="logs">Open logs folder</button>
+        <button class="btn" id="b_recheck" data-t="recheck">Check the game again</button>
+        <button class="btn" id="b_repair" data-t="repair">Repair game files</button>
+      </div>
+      <p class="fine" id="set_about"></p>
+    </div>
+  </div>
+
+  <div class="gate" id="gate">
+    <div class="gate_in">
+      <img class="gate_logo" src="logo.png" alt="">
+      <p class="gate_mark">RESURVARIUM</p>
+      <div class="hidden" id="g_wait"><p class="gate_text" data-t="wait">Please wait</p></div>
+      <form class="hidden" id="si_form" novalidate>
+        <h2 data-t="sign_in">Sign in</h2>
+        <p class="gate_text" data-t="sign_in_text">Your Resurvarium account.</p>
+        <label class="field"><span data-t="email">E-mail</span>
+          <input id="si_email" type="email" autocomplete="username" maxlength="254" spellcheck="false"></label>
+        <label class="field"><span data-t="password">Password</span>
+          <input id="si_password" type="password" autocomplete="current-password" maxlength="200"></label>
+        <p class="error hidden" id="si_error" role="alert"></p>
+        <button type="submit" class="btn main wide" id="si_go" data-t="sign_in">Sign in</button>
+        <div class="row split"><button type="button" class="link" id="si_register" data-t="register">Create account</button>
+          <button type="button" class="link" id="si_reset" data-t="forgot">Forgot password?</button></div>
+      </form>
+      <div class="hidden" id="g_locate">
+        <h2 data-t="locate_title">Survarium is needed</h2>
+        <p class="gate_text" data-t="locate_text">Survarium was not found in your Steam libraries.</p>
+        <button class="btn main wide" id="g_install" data-t="steam_install">Install in Steam</button>
+        <button class="btn wide" id="g_pick" data-t="choose_folder">Choose folder</button>
+        <div class="row split"><button class="link" id="g_search" data-t="search_again">Search again</button>
+          <button class="link" id="g_sign_out" data-t="sign_out">Sign out</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="modal" role="alertdialog" aria-labelledby="modal_title">
+    <div class="modal_in">
+      <h2 id="modal_title"></h2>
+      <p id="modal_text"></p>
+      <div class="actions"><button class="btn" id="modal_no"></button><button class="btn main" id="modal_yes"></button></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

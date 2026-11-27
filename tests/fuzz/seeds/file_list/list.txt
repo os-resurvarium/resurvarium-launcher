@@ -1,0 +1,6 @@
+# Resurvarium game files
+base https://dl.example.org/game/
+9095bdb859308b62acf04036ffd4adfe366d7f737d276eb6c46ae434f3816c9b 3 game/binaries/x64/survarium.exe
+?abc2a542c8c3f1e9395bc4936d8b9e333f940a8e957786e67a52186ca515b64e 10 launcher.cfg
+!1241936d4dd3aad68fe7bfbdfe854b935926bc678fc72377e15166078916227a 5 game/binaries/x64/vostok_scaleform.dll
+-game/old.db

@@ -1,0 +1,254 @@
+#include "game.h"
+#include <tlhelp32.h>
+#include <algorithm>
+#include <chrono>
+#include <ctime>
+#include <fstream>
+#include "../core.h"
+
+namespace fs = std::filesystem;
+
+namespace game {
+
+namespace {
+
+std::wstring environment(const wchar_t* name) {
+    wchar_t buffer[MAX_PATH * 2] = {};
+    GetEnvironmentVariableW(name, buffer, MAX_PATH * 2);
+    return buffer;
+}
+
+// With `logging_rule debug` in user.cfg the game logs ~135 unbuffered lines a second and loses frames.
+void debug_logging_off() {
+    fs::path file = fs::path(environment(L"LOCALAPPDATA")) / L"Survarium-Steam" / L"user.cfg";
+    std::error_code error;
+    if (!fs::exists(file, error)) {
+        return;
+    }
+    std::string text = core::read_file(file), out;
+    bool found = false;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        end = end == std::string::npos ? text.size() : end + 1;
+        std::string line = text.substr(start, end - start);
+        if (line.rfind("logging_rule", 0) == 0 && line.size() > 12 && (line[12] == ' ' || line[12] == '\t')) {
+            line = std::string("logging_rule  info") + (line.find("\r\n") != std::string::npos ? "\r\n" : "\n");
+            found = true;
+        }
+        out += line;
+        start = end;
+    }
+    if (!found) {
+        out += (out.empty() || out.back() == '\n' ? "" : "\r\n") + std::string("logging_rule  info\r\n");
+    }
+    if (out != text) {
+        std::ofstream(file, std::ios::binary | std::ios::trunc).write(out.data(), (std::streamsize)out.size());
+    }
+}
+
+std::wstring registry_string(HKEY root, const wchar_t* key, const wchar_t* value) {
+    wchar_t buffer[MAX_PATH * 2] = {};
+    DWORD size = sizeof(buffer);
+    if (RegGetValueW(root, key, value, RRF_RT_REG_SZ, nullptr, buffer, &size) != ERROR_SUCCESS) {
+        return L"";
+    }
+    return buffer;
+}
+
+// Steam's library folders: Steam itself and every "path" in steamapps\libraryfolders.vdf.
+std::vector<fs::path> steam_libraries() {
+    std::vector<fs::path> libraries;
+    std::wstring steam = registry_string(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath");
+    if (steam.empty()) {
+        return libraries;
+    }
+    fs::path steam_path = fs::path(steam).make_preferred();
+    libraries.push_back(steam_path);
+    std::string vdf = core::read_file(steam_path / L"steamapps" / L"libraryfolders.vdf");
+    size_t at = 0;
+    while ((at = vdf.find("\"path\"", at)) != std::string::npos) {
+        size_t open = vdf.find('"', at + 6);
+        size_t close = open == std::string::npos ? open : vdf.find('"', open + 1);
+        if (close == std::string::npos) {
+            break;
+        }
+        std::string path = vdf.substr(open + 1, close - open - 1);
+        for (size_t slash = path.find("\\\\"); slash != std::string::npos; slash = path.find("\\\\", slash + 1)) {
+            path.erase(slash, 1);  // the file escapes backslashes
+        }
+        libraries.push_back(fs::u8path(path));
+        at = close + 1;
+    }
+    return libraries;
+}
+
+bool same_file(const fs::path& left, const fs::path& right) {
+    std::error_code ignored;
+    return fs::equivalent(left, right, ignored);
+}
+
+std::string now_stamp() {
+    std::time_t now = std::time(nullptr);
+    std::tm local = {};
+    localtime_s(&local, &now);
+    char text[32] = {};
+    std::strftime(text, sizeof(text), "%Y%m%d_%H%M%S", &local);
+    return text;
+}
+
+void copy_matching(const fs::path& folder, const std::vector<std::wstring>& extensions, const fs::path& target) {
+    std::error_code error;
+    for (const auto& entry : fs::directory_iterator(folder, error)) {
+        std::wstring extension = entry.path().extension().wstring();
+        std::transform(extension.begin(), extension.end(), extension.begin(), ::towlower);
+        if (entry.is_regular_file() && std::find(extensions.begin(), extensions.end(), extension) != extensions.end()) {
+            CopyFileW(entry.path().c_str(), (target / entry.path().filename()).c_str(), FALSE);  // a locked one is skipped
+        }
+    }
+}
+
+}  // namespace
+
+bool has_game(const fs::path& folder) {
+    std::error_code ignored;
+    return !folder.empty() && fs::exists(exe_of(folder), ignored);
+}
+
+fs::path exe_of(const fs::path& folder) {
+    return folder / L"game" / L"binaries" / L"x64" / L"survarium.exe";
+}
+
+fs::path find(const std::string& configured) {
+    if (!configured.empty() && has_game(fs::u8path(configured))) {
+        return fs::u8path(configured);
+    }
+    for (const fs::path& library : steam_libraries()) {
+        fs::path candidate = library / L"steamapps" / L"common" / L"Survarium";
+        if (has_game(candidate)) {
+            return candidate;
+        }
+    }
+    return {};
+}
+
+bool build_ok(const fs::path& folder, const std::string& expected_sha256) {
+    return core::sha256_hex(core::read_file(exe_of(folder))) == expected_sha256;
+}
+
+std::vector<DWORD> running(const fs::path& folder) {
+    std::vector<DWORD> found;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        return found;
+    }
+    fs::path exe = exe_of(folder);
+    PROCESSENTRY32W entry{sizeof(entry)};
+    for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+        if (_wcsicmp(entry.szExeFile, L"survarium.exe") != 0) {
+            continue;
+        }
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+        if (!process) {
+            continue;
+        }
+        wchar_t image[MAX_PATH * 2] = {};
+        DWORD size = MAX_PATH * 2;
+        if (QueryFullProcessImageNameW(process, 0, image, &size) && same_file(image, exe)) {
+            found.push_back(entry.th32ProcessID);  // this folder's game, not another program of that name
+        }
+        CloseHandle(process);
+    }
+    CloseHandle(snapshot);
+    return found;
+}
+
+void close(const std::vector<DWORD>& process_ids) {
+    for (DWORD process_id : process_ids) {
+        HANDLE process = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, process_id);
+        if (process) {
+            TerminateProcess(process, 1);
+            WaitForSingleObject(process, 5000);
+            CloseHandle(process);
+        }
+    }
+}
+
+HANDLE start(const fs::path& folder, const std::string& server, const std::string& voice, const fs::path& game_log,
+             std::string& error) {
+    fs::path exe = exe_of(folder);
+    std::string language = voice == "auto" || voice.empty() ? core::language_of(folder / L"launcher.cfg") : voice;
+    // The game opens a visible console unless its parent has one: a CREATE_NO_WINDOW cmd gives it a hidden one,
+    // and /wait keeps cmd alive until the game ends.
+    debug_logging_off();
+    std::wstring system = environment(L"SystemRoot") + L"\\System32\\cmd.exe";
+    std::wstring command = L"\"" + system + L"\" /d /c start \"\" /wait \"" + exe.wstring() +
+                           L"\" -product_name=Survarium-Steam -server=" + core::widen(server) + L" -localization=" +
+                           core::widen(language) + L" -bugtrap_crash_marker -console -log_to_stdout -log_verbosity=info";
+    SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+    HANDLE log = CreateFileW(game_log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    STARTUPINFOW startup{sizeof(startup)};
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdOutput = log;
+    startup.hStdError = log;
+    PROCESS_INFORMATION process{};
+    // the game gets Windows' own error mode back: the launcher keeps loader error boxes away from its self-tests
+    BOOL started = CreateProcessW(system.c_str(), command.data(), nullptr, nullptr, TRUE,
+                                  CREATE_NO_WINDOW | CREATE_DEFAULT_ERROR_MODE, nullptr, exe.parent_path().c_str(),
+                                  &startup, &process);
+    if (log != INVALID_HANDLE_VALUE) {
+        CloseHandle(log);  // the game holds its own copy
+    }
+    if (!started) {
+        error = "cannot start the game (Windows error " + std::to_string(GetLastError()) + ")";
+        return nullptr;
+    }
+    CloseHandle(process.hThread);
+    return process.hProcess;
+}
+
+fs::path save_logs(const fs::path& game_log, const fs::path& logs_folder) {
+    std::string stamp = now_stamp();
+    fs::path work = logs_folder / core::widen("survarium_logs_" + stamp);
+    fs::path zip = logs_folder / core::widen("survarium_logs_" + stamp + ".zip");
+    std::error_code error;
+    fs::create_directories(work, error);
+    CopyFileW(game_log.c_str(), (work / L"game_log.txt").c_str(), FALSE);
+    for (const wchar_t* name : {L"hook.log", L"launcher.log", L"selftest_game_log.txt"}) {
+        CopyFileW((logs_folder.parent_path() / L"session" / name).c_str(), (work / name).c_str(), FALSE);
+    }
+    copy_matching(fs::path(environment(L"LOCALAPPDATA")) / L"Survarium-Steam", {L".journal", L".log", L".cfg"}, work);
+    auto fresh = fs::file_time_type::clock::now() - std::chrono::hours(12);
+    for (const auto& entry : fs::directory_iterator(environment(L"TEMP"), error)) {
+        std::wstring name = entry.path().filename().wstring();
+        if (name.rfind(L"Survarium-Steam_error_report_", 0) == 0 && entry.last_write_time(error) > fresh) {
+            CopyFileW(entry.path().c_str(), (work / entry.path().filename()).c_str(), FALSE);
+        }
+    }
+    // Windows' own tar (since Windows 10 1803) writes the zip: no library of ours
+    std::wstring tar = environment(L"SystemRoot") + L"\\System32\\tar.exe";
+    std::wstring command = L"\"" + tar + L"\" -a -c -f \"" + zip.wstring() + L"\" -C \"" + work.wstring() + L"\" .";
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION process{};
+    if (CreateProcessW(tar.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+                       &startup, &process)) {
+        WaitForSingleObject(process.hProcess, 120000);
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    }
+    fs::remove_all(work, error);
+    std::vector<fs::path> zips;
+    for (const auto& entry : fs::directory_iterator(logs_folder, error)) {
+        if (entry.path().extension() == L".zip") {
+            zips.push_back(entry.path());
+        }
+    }
+    std::sort(zips.begin(), zips.end());
+    for (size_t index = 0; index + 5 < zips.size(); index++) {
+        fs::remove(zips[index], error);  // the newest 5 stay (the names sort by time)
+    }
+    return fs::exists(zip, error) ? zip : fs::path();
+}
+
+}  // namespace game
