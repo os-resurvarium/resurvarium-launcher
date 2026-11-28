@@ -3,7 +3,6 @@
 #include <wincrypt.h>
 #include <algorithm>
 #include <fstream>
-#include <iterator>
 #include <vector>
 #include "../core.h"
 #include "endpoints.h"
@@ -164,25 +163,37 @@ bool older(const std::string& mine, const std::string& theirs) {
     return false;
 }
 
-const PublicKey* embedded_key() {
-    if constexpr (!HAS_RELEASE_KEY) {
-        return nullptr;
+std::vector<PublicKey> parse_keys(const std::string& text) {
+    std::vector<PublicKey> keys;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t comma = text.find(',', start);
+        std::string digits = text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+        PublicKey key{};
+        if (digits.size() != key.size() * 2 || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
+            return {};
+        }
+        for (size_t index = 0; index < key.size(); index++) {
+            key[index] = static_cast<unsigned char>(std::stoul(digits.substr(index * 2, 2), nullptr, 16));
+        }
+        keys.push_back(key);
+        start = comma == std::string::npos ? text.size() : comma + 1;
     }
-    static const PublicKey key = [] {
-        PublicKey bytes{};
-        std::copy(std::begin(RELEASE_KEY), std::end(RELEASE_KEY), bytes.begin());
-        return bytes;
-    }();
-    return &key;
+    return keys;
+}
+
+const std::vector<PublicKey>& embedded_keys() {
+    static const std::vector<PublicKey> keys = parse_keys(RELEASE_KEYS);
+    return keys;
 }
 
 Release verify(const std::string& launcher_json, long long newest_seen) {
-    return verify_with_key(launcher_json, newest_seen, embedded_key());
+    return verify_with_keys(launcher_json, newest_seen, embedded_keys());
 }
 
-Release verify_with_key(const std::string& launcher_json, long long newest_seen, const PublicKey* key) {
-    if (!key) {
-        return refused("no_key", "this build has no release key (LAUNCHER_RELEASE_KEY), so it accepts no release");
+Release verify_with_keys(const std::string& launcher_json, long long newest_seen, const std::vector<PublicKey>& keys) {
+    if (keys.empty()) {
+        return refused("no_key", "this build has no release key (LAUNCHER_RELEASE_KEYS), so it accepts no release");
     }
     std::string body = json::string_field(launcher_json, "signed");
     std::string signature_text = json::string_field(launcher_json, "signature");
@@ -197,8 +208,11 @@ Release verify_with_key(const std::string& launcher_json, long long newest_seen,
     if (body.size() > MAX_SIGNED || !plain_ascii(body)) {
         return refused("malformed", "the signed text is not printable ASCII of at most 64 KB");
     }
-    if (!signature_matches(body, signature, *key)) {
-        return refused("signature_mismatch", "the signature does not match the signed text with this build's key "
+    bool matched = std::any_of(keys.begin(), keys.end(), [&](const PublicKey& key) {
+        return signature_matches(body, signature, key);
+    });
+    if (!matched) {
+        return refused("signature_mismatch", "the signature matches the signed text with none of this build's keys "
                                              "(signed with another key, or changed after signing)");
     }
     long long format = json::int_field(body, "format", 0);

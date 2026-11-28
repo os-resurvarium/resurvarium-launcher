@@ -1,10 +1,12 @@
 // The launcher's verifier on a launcher.json file, for tests/test_release_roundtrip.py (release.py signs, this reads):
-//   release_check <launcher.json> <newest seen sequence> [<public key, 128 hex digits>]   (no key: the build's own)
-//   release_check --embedded-key                                                           (the build's key or "none")
+//   release_check <launcher.json> <newest seen sequence> [<public keys, 128 hex digits each, comma-separated>]
+//                 (no keys: the build's own)
+//   release_check --embedded-key   (the build's keys, comma-separated, or "none")
 // Prints "valid ..." and the packages the launcher would install (exit 0), or "refused <why>: <detail>" (exit 1).
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "../../src/app/patches.h"
 #include "../../src/app/release.h"
@@ -20,21 +22,6 @@ std::string hex(const release::PublicKey& key) {
         out += pair;
     }
     return out;
-}
-
-bool parse_key(const std::string& text, release::PublicKey& key) {
-    if (text.size() != key.size() * 2) {
-        return false;
-    }
-    for (size_t index = 0; index < key.size(); index++) {
-        char* end = nullptr;
-        std::string pair = text.substr(index * 2, 2);
-        key[index] = (unsigned char)std::strtoul(pair.c_str(), &end, 16);
-        if (*end != '\0') {
-            return false;
-        }
-    }
-    return true;
 }
 
 int report(const release::Release& found) {
@@ -55,12 +42,15 @@ int report(const release::Release& found) {
 
 int main(int count, char** arguments) {
     if (count == 2 && std::string(arguments[1]) == "--embedded-key") {
-        const release::PublicKey* key = release::embedded_key();
-        std::printf("%s\n", key ? hex(*key).c_str() : "none");
+        std::string keys;
+        for (const release::PublicKey& key : release::embedded_keys()) {
+            keys += (keys.empty() ? "" : ",") + hex(key);
+        }
+        std::printf("%s\n", keys.empty() ? "none" : keys.c_str());
         return 0;
     }
     if (count != 3 && count != 4) {
-        std::fprintf(stderr, "release_check <launcher.json> <newest seen sequence> [<public key hex>]\n");
+        std::fprintf(stderr, "release_check <launcher.json> <newest seen sequence> [<public keys hex,...>]\n");
         return 2;
     }
     std::string manifest = core::read_file(core::widen(arguments[1]));
@@ -68,10 +58,10 @@ int main(int count, char** arguments) {
     if (count == 3) {
         return report(release::verify(manifest, newest_seen));
     }
-    release::PublicKey key{};
-    if (!parse_key(arguments[3], key)) {
-        std::fprintf(stderr, "a public key is 128 hex digits\n");
+    std::vector<release::PublicKey> keys = release::parse_keys(arguments[3]);
+    if (keys.empty()) {
+        std::fprintf(stderr, "public keys are 128 hex digits each, separated by commas\n");
         return 2;
     }
-    return report(release::verify_with_key(manifest, newest_seen, &key));
+    return report(release::verify_with_keys(manifest, newest_seen, keys));
 }

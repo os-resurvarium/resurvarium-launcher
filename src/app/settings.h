@@ -16,8 +16,9 @@ struct Settings {
     bool hide = true;
     bool visual_patch = false;
     std::string ui_lang;  // empty: from Windows' language
-    std::string server = DEFAULT_SERVER;  // only in the file: test servers
-    std::string site = DEFAULT_SITE;      // only in the file
+    // saved only when they differ from the build's defaults, so a later build can move them
+    std::string server = DEFAULT_SERVER;
+    std::string site = DEFAULT_SITE;
     long long checked = 0;  // unix seconds
     long long release_sequence = 0;  // a lower one is refused (rollback)
     // encrypted for this Windows user (DPAPI); the password is never kept

@@ -75,6 +75,7 @@ Settings load() {
     Settings values;
     std::ifstream in(file());
     std::string line;
+    bool defaults_in_file = false;  // launchers before 1.2.1 saved the build's defaults
     while (std::getline(in, line)) {
         size_t equals = line.find('=');
         if (equals == std::string::npos || trim(line).rfind('#', 0) == 0) {
@@ -98,8 +99,10 @@ Settings load() {
             values.ui_lang = value;
         } else if (key == "server" && !value.empty()) {
             values.server = value;
+            defaults_in_file = defaults_in_file || value == DEFAULT_SERVER;
         } else if (key == "site" && !value.empty()) {
             values.site = value;
+            defaults_in_file = defaults_in_file || value == DEFAULT_SITE;
         } else if (key == "checked") {
             values.checked = strtoll(value.c_str(), nullptr, 10);
         } else if (key == "release_sequence") {
@@ -107,6 +110,10 @@ Settings load() {
         } else if (key == "account") {
             unprotect(value, values);
         }
+    }
+    in.close();
+    if (defaults_in_file) {
+        save(values);  // the defaults leave the file, so a later build's defaults take effect
     }
     return values;
 }
@@ -121,8 +128,13 @@ void save(const Settings& values) {
     out << "hide = " << (values.hide ? "1" : "0") << "\n";
     out << "visual_patch = " << (values.visual_patch ? "1" : "0") << "\n";
     out << "ui_lang = " << values.ui_lang << "\n";
-    out << "server = " << values.server << "\n";
-    out << "site = " << values.site << "\n";
+    // a value equal to the build's default is left out, also when an older launcher.cfg still holds it
+    if (values.server != DEFAULT_SERVER) {
+        out << "server = " << values.server << "\n";
+    }
+    if (values.site != DEFAULT_SITE) {
+        out << "site = " << values.site << "\n";
+    }
     out << "checked = " << values.checked << "\n";
     out << "release_sequence = " << values.release_sequence << "\n";
     out << "account = " << protect(values.email, values.token) << "\n";

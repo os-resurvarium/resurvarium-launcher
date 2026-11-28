@@ -8,12 +8,24 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import release  # noqa: E402
+from cryptography.hazmat.primitives import serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 
 BASE = 'https://dl.example.org/game/'
+PASSPHRASE = 'correct horse battery staple'  # TEST ONLY
+
+
+def with_passphrase(secret=PASSPHRASE):
+    return mock.patch.dict(os.environ, {release.PASSPHRASE_VARIABLE: secret})
+
+
+def embedded(key):
+    """How a build carries the key: its hex text (LAUNCHER_RELEASE_KEYS)."""
+    return release.public_xy(key.public_key()).hex().encode('ascii')
 
 
 def write(path, data):
@@ -107,22 +119,83 @@ class LauncherCheck(unittest.TestCase):
         release.check_launcher(self.exe, self.key)
 
     def test_a_launcher_with_the_key_is_taken(self):
-        self.check(b'MZ' + release.public_xy(self.key.public_key()) + b'\0' * 8)
+        self.check(b'MZ' + b'0' * 129 + b',' + embedded(self.key) + b'\0' * 8)  # the backup key second
 
     def test_a_launcher_without_the_key_is_refused(self):
         with self.assertRaises(ValueError):
             self.check(b'MZ' + b'\0' * 64)
+        with self.assertRaises(ValueError):
+            self.check(b'MZ' + release.public_xy(self.key.public_key()))  # the raw bytes are not the build's setting
 
     def test_a_development_build_is_refused(self):
         with self.assertRaises(ValueError):
-            self.check(b'MZ' + release.public_xy(self.key.public_key()) + release.NOT_FOR_RELEASE)
+            self.check(b'MZ' + embedded(self.key) + release.NOT_FOR_RELEASE)
 
     def test_keygen_prints_what_the_build_takes(self):
         path = os.path.join(self.folder.name, 'keys', 'release_key.pem')
-        release.keygen(path)
+        with with_passphrase():
+            release.keygen(path)
+            loaded = release.load_key(path)
         with open(path + '.pub.txt', encoding='ascii') as file:
             public = release.public_key_from_hex(file.read())
-        self.assertEqual(release.public_xy(public), release.public_xy(release.load_key(path).public_key()))
+        self.assertEqual(release.public_xy(public), release.public_xy(loaded.public_key()))
+        self.assertEqual(release.public_xy(release.stored_public_key(path)), release.public_xy(public))
+
+
+class KeyFile(unittest.TestCase):
+    """The private key is stored encrypted with a passphrase; a key from before keeps working."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.folder.name, 'release_key.pem')
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def read(self):
+        with open(self.path, 'rb') as file:
+            return file.read()
+
+    def test_keygen_encrypts_the_key(self):
+        with with_passphrase():
+            release.keygen(self.path)
+        pem = self.read()
+        self.assertTrue(pem.startswith(b'-----BEGIN ENCRYPTED PRIVATE KEY-----'))
+        with self.assertRaises(TypeError):
+            serialization.load_pem_private_key(pem, password=None)
+
+    def test_a_wrong_passphrase_is_refused(self):
+        with with_passphrase():
+            release.keygen(self.path)
+        with with_passphrase('another passphrase entirely'), self.assertRaises(SystemExit):
+            release.load_key(self.path)
+
+    def test_a_short_passphrase_is_refused(self):
+        with with_passphrase('short'), self.assertRaises(SystemExit):
+            release.keygen(self.path)
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_keygen_never_replaces_a_key(self):
+        with with_passphrase():
+            release.keygen(self.path)
+            before = self.read()
+            with self.assertRaises(SystemExit):
+                release.keygen(self.path)
+        self.assertEqual(self.read(), before)
+
+    def test_a_key_without_passphrase_still_signs_and_can_be_protected(self):
+        key = ec.generate_private_key(ec.SECP256R1())
+        with open(self.path, 'wb') as file:
+            file.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                         serialization.NoEncryption()))
+        with mock.patch('sys.stderr'):
+            self.assertEqual(release.public_xy(release.load_key(self.path).public_key()), release.public_xy(key.public_key()))
+        with with_passphrase():
+            release.protect(self.path)
+            protected = release.load_key(self.path)
+        self.assertIn(b'ENCRYPTED', self.read())
+        self.assertEqual(release.public_xy(protected.public_key()), release.public_xy(key.public_key()))
+        self.assertFalse(os.path.exists(self.path + '.new'))
 
 
 class ForwardedDll(unittest.TestCase):

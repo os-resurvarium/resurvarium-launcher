@@ -19,6 +19,9 @@ CHECK = os.path.join(BUILD, 'release_check.exe')
 # TEST ONLY: a throwaway key pair for these tests (its private number is public on purpose)
 TEST_KEY = ec.derive_private_key(0xfa3449d1489d63cca3ac05409ebcd4efbb3c10aa5d7eddd7d7ce9c2c0bbcb918, ec.SECP256R1())
 TEST_PUBLIC = release.public_xy(TEST_KEY.public_key()).hex()
+# TEST ONLY: the offline backup key of a build that embeds two
+BACKUP_KEY = ec.derive_private_key(0x5be2b05c2f8a1d6ef0a9c4d73e1b28f6a7c0d5e4b3a29180f7e6d5c4b3a29181, ec.SECP256R1())
+BACKUP_PUBLIC = release.public_xy(BACKUP_KEY.public_key()).hex()
 PACKAGE = dict(id='resurvarium-1', version=2, size=10768775,
                sha256='e2ebf09256b8ec1bea412bf919aca37689f7b4769e57ee288a86332f2c661421',
                url='https://example.org/patches/resurvarium-1-2.db')
@@ -102,6 +105,15 @@ class RoundTrip(unittest.TestCase):
     def test_another_key_is_refused(self):
         other = ec.generate_private_key(ec.SECP256R1())
         self.assertRefused(self.check(self.signed(key=other)), 'signature_mismatch')
+        self.assertRefused(self.check(self.signed(key=other), key=f'{TEST_PUBLIC},{BACKUP_PUBLIC}'), 'signature_mismatch')
+
+    def test_either_embedded_key_may_sign(self):
+        keys = f'{TEST_PUBLIC},{BACKUP_PUBLIC}'
+        for key in (TEST_KEY, BACKUP_KEY):
+            with self.subTest(key=release.public_xy(key.public_key()).hex()[:8]):
+                lines = self.check(self.signed(key=key), key=keys)
+                self.assertTrue(lines[0].startswith(f'valid sequence {SEQUENCE}'), lines)
+        self.assertRefused(self.check(self.signed(key=BACKUP_KEY)), 'signature_mismatch')  # only the test key given
 
     def test_an_unsigned_manifest_is_refused(self):
         self.assertRefused(self.check(dict(self.manifest, signed='', signature='')), 'unsigned')
@@ -141,7 +153,7 @@ class RoundTrip(unittest.TestCase):
         if embedded == 'none':
             self.assertRefused(lines, 'no_key')
         else:
-            self.assertNotEqual(embedded, TEST_PUBLIC)
+            self.assertNotIn(TEST_PUBLIC, embedded.split(','))
             self.assertRefused(lines, 'signature_mismatch')
 
 

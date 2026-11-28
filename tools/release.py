@@ -3,6 +3,7 @@
 import argparse
 import base64
 import fnmatch
+import getpass
 import hashlib
 import json
 import os
@@ -19,6 +20,9 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_KEY = os.path.join(os.path.expanduser('~'), '.resurvarium', 'release_key.pem')
+# automation only: an interactive run asks for the passphrase without echo
+PASSPHRASE_VARIABLE = 'RESURVARIUM_RELEASE_PASSPHRASE'
+MIN_PASSPHRASE = 16  # the key file's KDF is PBKDF2: a long passphrase (several random words) carries it
 NOT_FOR_RELEASE = b'NOT FOR RELEASE: development build'
 FORMATS = (1, 2)  # 2: the file list may hold "!" and "-" lines
 HEX64 = re.compile(r'[0-9a-f]{64}')
@@ -108,23 +112,82 @@ def public_xy(public_key):
     return numbers.x.to_bytes(32, 'big') + numbers.y.to_bytes(32, 'big')
 
 
+def passphrase(prompt, new=False):
+    """From RESURVARIUM_RELEASE_PASSPHRASE when set, else asked (twice for a new one)."""
+    given = os.environ.get(PASSPHRASE_VARIABLE)
+    if given is None:
+        given = getpass.getpass(prompt)
+        if new and getpass.getpass('the same passphrase again: ') != given:
+            sys.exit('the two passphrases differ')
+    if new and len(given) < MIN_PASSPHRASE:
+        sys.exit(f'a passphrase of at least {MIN_PASSPHRASE} characters, please (several random words)')
+    return given.encode('utf-8')
+
+
+def write_key(path, key, secret):
+    """PKCS#8 PEM encrypted with the passphrase (PBES2: PBKDF2-HMAC-SHA256 and AES-256-CBC); never replaces a file."""
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.BestAvailableEncryption(secret))
+    with open(path, 'xb') as file:
+        file.write(pem)
+
+
+def write_public(path, key):
+    public = public_xy(key.public_key()).hex()
+    with open(path + '.pub.txt', 'w', newline='\n') as file:
+        file.write(public + '\n')
+    return public
+
+
 def keygen(path):
     if os.path.exists(path):
         sys.exit(f'{path} exists: a new key would lock out every launcher built with the old one')
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    secret = passphrase(f'a new passphrase for {path}: ', new=True)
     key = ec.generate_private_key(ec.SECP256R1())
-    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-    with open(path, 'wb') as file:
-        file.write(pem)
-    public = public_xy(key.public_key()).hex()
-    with open(path + '.pub.txt', 'w', newline='\n') as file:
-        file.write(public + '\n')
-    print(f'release key: {path} (back it up offline)\npublic half (LAUNCHER_RELEASE_KEY of your launcher build):\n{public}')
+    write_key(path, key, secret)
+    public = write_public(path, key)
+    print(f'release key: {path}, encrypted with your passphrase (back up both, apart)\n'
+          f'public half (one of LAUNCHER_RELEASE_KEYS of your launcher build):\n{public}')
+
+
+def protect(path):
+    """Encrypts a key that keygen of launcher 1.2.0 or older wrote without a passphrase, in place."""
+    with open(path, 'rb') as file:
+        pem = file.read()
+    if b'ENCRYPTED' in pem:
+        sys.exit(f'{path} already has a passphrase')
+    key = serialization.load_pem_private_key(pem, password=None)
+    secret = passphrase(f'a new passphrase for {path}: ', new=True)
+    fresh = path + '.new'
+    write_key(fresh, key, secret)
+    with open(fresh, 'rb') as file:
+        again = serialization.load_pem_private_key(file.read(), password=secret)
+    if public_xy(again.public_key()) != public_xy(key.public_key()):
+        os.remove(fresh)
+        sys.exit('the encrypted copy does not read back: nothing changed')
+    os.replace(fresh, path)
+    print(f'{path} is now encrypted with your passphrase (same key: {public_xy(key.public_key()).hex()})')
 
 
 def load_key(path):
     with open(path, 'rb') as file:
-        return serialization.load_pem_private_key(file.read(), password=None)
+        pem = file.read()
+    if b'ENCRYPTED' not in pem:
+        print(f'warning: {path} has no passphrase; encrypt it with: release.py protect --key {path}', file=sys.stderr)
+        return serialization.load_pem_private_key(pem, password=None)
+    try:
+        return serialization.load_pem_private_key(pem, password=passphrase(f'passphrase of {path}: '))
+    except ValueError:
+        sys.exit(f'{path}: wrong passphrase')
+
+
+def stored_public_key(path):
+    """The public half keygen wrote beside the key, so verifying needs no passphrase; else from the key itself."""
+    if os.path.exists(path + '.pub.txt'):
+        with open(path + '.pub.txt', encoding='ascii') as file:
+            return public_key_from_hex(file.read())
+    return load_key(path).public_key()
 
 
 def public_key_from_hex(text):
@@ -138,8 +201,8 @@ def check_launcher(exe, key):
     data = open(exe, 'rb').read()
     if NOT_FOR_RELEASE in data:
         raise ValueError(f'{exe} is a development build (it carries the "not for release" marker)')
-    if public_xy(key.public_key()) not in data:
-        raise ValueError(f'{exe} does not carry this release key: it would refuse the manifest (LAUNCHER_RELEASE_KEY)')
+    if public_xy(key.public_key()).hex().encode('ascii') not in data:
+        raise ValueError(f'{exe} does not carry this release key: it would refuse the manifest (LAUNCHER_RELEASE_KEYS)')
 
 
 def exe_version(path):
@@ -247,8 +310,10 @@ def verify_file(path, public_key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     commands = parser.add_subparsers(dest='command', required=True)
-    generate = commands.add_parser('keygen')
+    generate = commands.add_parser('keygen', help=f'a new key pair, encrypted (passphrase: asked, or {PASSPHRASE_VARIABLE})')
     generate.add_argument('--key', default=DEFAULT_KEY)
+    protecting = commands.add_parser('protect', help='encrypt a key that has no passphrase yet, in place')
+    protecting.add_argument('--key', default=DEFAULT_KEY)
     signing = commands.add_parser('sign')
     signing.add_argument('--key', default=DEFAULT_KEY)
     signing.add_argument('--manifest', required=True, help="the current launcher.json (game build and packages)")
@@ -273,6 +338,8 @@ def main():
     args = parser.parse_args()
     if args.command == 'keygen':
         keygen(args.key)
+    elif args.command == 'protect':
+        protect(args.key)
     elif args.command == 'files':
         make_files(args.game, args.base, args.out, SKIPPED + args.skip, ours=args.ours, removed=args.removed)
     elif args.command == 'sign':
@@ -287,7 +354,7 @@ def main():
             json.dump(out, file, indent=1)
         verify_file(args.out, key.public_key())
     else:
-        public = public_key_from_hex(args.public_key) if args.public_key else load_key(args.key).public_key()
+        public = public_key_from_hex(args.public_key) if args.public_key else stored_public_key(args.key)
         sys.exit(0 if verify_file(args.manifest, public) else 1)
 
 

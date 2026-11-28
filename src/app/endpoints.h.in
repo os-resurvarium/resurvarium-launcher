@@ -6,6 +6,5 @@ constexpr char DEFAULT_SITE[] = "@LAUNCHER_SITE@";
 constexpr char DEFAULT_SERVER[] = "@LAUNCHER_SERVER@";
 constexpr char COMMUNITY_URL[] = "@LAUNCHER_COMMUNITY_URL@";
 constexpr char DISCORD_APPLICATION[] = "@LAUNCHER_DISCORD_APPLICATION@";
-// the release key's public half, X || Y of P-256
-constexpr bool HAS_RELEASE_KEY = @HAS_RELEASE_KEY@;
-constexpr unsigned char RELEASE_KEY[64] = {@RELEASE_KEY_BYTES@};
+// the release keys' public halves (X || Y of P-256, hex), separated by commas; any of them may sign a release
+constexpr char RELEASE_KEYS[] = "@LAUNCHER_RELEASE_KEYS@";

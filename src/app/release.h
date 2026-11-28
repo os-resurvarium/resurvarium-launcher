@@ -4,6 +4,7 @@
 #include <array>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace release {
 
@@ -33,10 +34,14 @@ bool older(const std::string& mine, const std::string& theirs);
 // `newest_seen` is the highest sequence this PC accepted.
 Release verify(const std::string& launcher_json, long long newest_seen);
 
-// Tests sign with a test key.
-Release verify_with_key(const std::string& launcher_json, long long newest_seen, const PublicKey* key);
+// Any one of `keys` may have signed it; tests sign with test keys.
+Release verify_with_keys(const std::string& launcher_json, long long newest_seen, const std::vector<PublicKey>& keys);
 
-const PublicKey* embedded_key();  // null without LAUNCHER_RELEASE_KEY
+// The release keys' public halves as 128 hex digits each, separated by commas; empty when one is not.
+std::vector<PublicKey> parse_keys(const std::string& text);
+
+// LAUNCHER_RELEASE_KEYS: the working key and the offline backup key; empty in a build without them.
+const std::vector<PublicKey>& embedded_keys();
 
 // The running exe becomes <exe>.old; on failure nothing changed.
 bool install_launcher(const Release& release, std::string& error, bool start = true);

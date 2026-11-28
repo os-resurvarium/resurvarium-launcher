@@ -12,7 +12,7 @@ own code: no game files, no game assets.
 
 - Windows 10 or 11 and Visual Studio 2022 or later (or its Build Tools) with the C++ x64 tools (they include CMake
   and Ninja).
-- Python 3 with `cryptography` for the release tool and its tests.
+- Python 3 with `cryptography` for the release tool and its tests (`pip install -r tools/requirements.txt`).
 - Node.js for the page tests (skipped without it).
 - To play: Survarium in your Steam library (the 0.69d client).
 
@@ -51,15 +51,17 @@ A build takes its addresses and its release key from CMake settings:
 |---|---|
 | `LAUNCHER_SITE` | the website host: `/launcher.json` (the signed release), the account, the page's links |
 | `LAUNCHER_SERVER` | the game's login server, `host:port` |
-| `LAUNCHER_RELEASE_KEY` | the public half of your release key, 128 hex digits (`tools/release.py keygen`, `docs/release.md`) |
+| `LAUNCHER_RELEASE_KEYS` | the public halves of your release keys, 128 hex digits each, separated by commas: the working key and an offline backup key (`tools/release.py keygen`, `docs/release.md`) |
 | `LAUNCHER_COMMUNITY_URL` | an `https://` link for the page's community button (empty: no button) |
 | `LAUNCHER_DISCORD_APPLICATION` | a Discord application id for the player's status (empty: none) |
 
 ```
-cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release -DLAUNCHER_SITE=example.org -DLAUNCHER_SERVER=play.example.org:65000 -DLAUNCHER_RELEASE_KEY=<hex>
+cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release -DLAUNCHER_SITE=example.org -DLAUNCHER_SERVER=play.example.org:65000 -DLAUNCHER_RELEASE_KEYS=<hex>,<hex>
 ```
 
 A player can override the site and server in `%LOCALAPPDATA%\Resurvarium\launcher.cfg` (`site =`, `server =`).
+The launcher writes them there only when they differ from the build's settings, so a new build's addresses reach
+every install.
 Without a release key the launcher accepts no signed release.
 
 ## Tests

@@ -1,9 +1,36 @@
 # Releases: the signed text and the file list
 
-A launcher installs only what the project's **release key** signed (ECDSA P-256 over SHA-256). Whoever controls the
-website or the download host can withhold an update, never push one. The private key stays on the release manager's
-PC; the launcher build embeds the public half from its `LAUNCHER_RELEASE_KEY` setting (README.md, "Your own
-server"). A build without one accepts no release.
+A launcher installs only what one of the project's **release keys** signed (ECDSA P-256 over SHA-256). Whoever
+controls the website or the download host can withhold an update, never push one. The launcher build embeds the keys'
+public halves from its `LAUNCHER_RELEASE_KEYS` setting (README.md, "Your own server") and accepts a release signed
+by any of them. A build without one accepts no release.
+
+## The keys
+
+Two keys, made once, before the first release:
+
+- the **working key** signs every release. Its file is encrypted with a passphrase (PKCS#8, PBKDF2-HMAC-SHA256 and
+  AES-256), so a copied file alone signs nothing;
+- the **backup key** signs only when the working key is lost or exposed. It never touches the release PC: its file
+  lives on removable media in a drawer, its passphrase on paper somewhere else.
+
+```
+python tools/release.py keygen                                      the working key (~/.resurvarium/release_key.pem)
+python tools/release.py keygen --key E:\release_backup_key.pem      the backup key, on the removable drive
+```
+
+Each asks for its own passphrase (16 characters at least: several random words) and writes the public half beside
+the key (`<key>.pub.txt`). Build every launcher with both, the working key first:
+`-DLAUNCHER_RELEASE_KEYS=<working key's hex>,<backup key's hex>`. A key that `keygen` of launcher 1.2.0 or older
+wrote has no passphrase; `python tools/release.py protect` encrypts it in place (the same key, so built launchers
+keep accepting it). Commands that sign ask for the passphrase; `RESURVARIUM_RELEASE_PASSPHRASE` gives it to them
+in automation.
+
+**When the working key is lost or exposed:** make a new working key, build the next launcher with
+`LAUNCHER_RELEASE_KEYS=<new working key>,<backup key>` and sign that release once with the backup key
+(`sign --key E:\release_backup_key.pem`). Every launcher in the field accepts it and from then on trusts the new
+working key. Then make a new backup key the same way in the next release, since the old one has been used. Without a
+backup key, a lost working key would mean that no launcher in the field ever accepts an update again.
 
 ## launcher.json
 
@@ -25,10 +52,10 @@ A refused release is logged once per reason in `session\launcher.log` as `signed
 
 | Reason | Meaning |
 |---|---|
-| `no_key` | the build has no release key (`LAUNCHER_RELEASE_KEY`): it accepts no release |
+| `no_key` | the build has no release key (`LAUNCHER_RELEASE_KEYS`): it accepts no release |
 | `unsigned` | `signed` or `signature` is empty |
 | `malformed_signature` | the signature is not 64 bytes of base64 |
-| `signature_mismatch` | signed with another key, or the text changed after signing |
+| `signature_mismatch` | signed with none of the build's keys, or the text changed after signing |
 | `format` | a `format` this launcher does not read (a newer launcher is needed) |
 | `malformed` | the signed text is not ASCII up to 64 KB, or a field is missing or wrong (the detail names it) |
 | `rollback` | a lower `sequence` than this PC accepted before |
@@ -60,7 +87,8 @@ unsigned "a new launcher is available" notice and must be downloaded again by ha
 ## Making a release (`tools/release.py`)
 
 ```
-python tools/release.py keygen                                  once: the key pair; prints the public half
+python tools/release.py keygen [--key <file>]                   once per key (see "The keys"); prints the public half
+python tools/release.py protect [--key <file>]                  encrypts an older key that has no passphrase
 python tools/release.py files --game <clean game folder> --base https://<host>/game/ --out <upload folder>
                               [--ours <pattern>]... [--removed <path>]...
 python tools/release.py sign --manifest <launcher.json now> --launcher-exe <signed exe>
@@ -70,7 +98,7 @@ python tools/release.py verify <launcher.json> [--public-key <hex>]
 ```
 
 1. Build with `build.bat` (tests included) and your `LAUNCHER_*` settings. `sign` refuses a launcher that does not
-   carry the signing key's public half, and a development build: one that carries the text
+   carry the signing key's public half in its `LAUNCHER_RELEASE_KEYS`, and a development build: one that carries the text
    `NOT FOR RELEASE: development build` (put it into a build of your own that must never ship).
 2. Sign the exe with the project's Authenticode certificate (the launcher exe; the proxy DLL is inside it).
 3. `files` (only when the game files change): upload the folder's content to `--base`.
