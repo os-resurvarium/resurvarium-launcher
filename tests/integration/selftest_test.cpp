@@ -15,6 +15,7 @@ namespace fs = std::filesystem;
 namespace {
 
 int failures = 0;
+constexpr int SKIPPED = 77;  // ctest's SKIP_RETURN_CODE (CMakeLists.txt): a skip is reported as one, not as passed
 
 void expect(bool ok, const std::string& what) {
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
@@ -47,7 +48,7 @@ int main() {
     wchar_t copy[MAX_PATH] = {};
     if (!GetEnvironmentVariableW(L"RESURVARIUM_GAME_COPY", copy, MAX_PATH)) {
         std::printf("skip: RESURVARIUM_GAME_COPY is not set (a Survarium 0.69d folder, only read)\n");
-        return 0;
+        return SKIPPED;
     }
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);  // no loader or crash boxes from the started game
     wchar_t own[MAX_PATH] = {};

@@ -399,7 +399,7 @@ Result run(const Request& request, files::Hashes& hashes, const staging::Fetch& 
         return claimed;
     }
     if (!lock.held()) {
-        locked = lock.take(request.folder);  // the claim has just made the folder
+        locked = lock.take(request.folder);  // the claim has just made the folder ours
         if (!locked.ok) {
             return locked;
         }

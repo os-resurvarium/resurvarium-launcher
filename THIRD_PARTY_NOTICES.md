@@ -44,4 +44,4 @@ Embedded in `ResurvariumLauncher.exe` for its interface, under the SIL Open Font
 (https://openfontlicense.org):
 
 - **Play**: `ui/fonts/OFL-Play.txt`.
-- **Russo One**: Copyright (c) 2011 Jovanny Lemonad; see `ui/fonts/LICENSE-website-fonts.txt`.
+- **Russo One**: `ui/fonts/OFL-RussoOne.txt`.

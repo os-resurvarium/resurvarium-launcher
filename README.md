@@ -66,8 +66,8 @@ cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release -DLAUNCHER_SITE=example.org -
 ```
 
 A player can override the site and server in `%LOCALAPPDATA%\Resurvarium\launcher.cfg` (`site =` a host name,
-`server =` host:port; other values are ignored). The launcher writes them there only when they differ from the build's settings, so a new build's addresses reach
-every install.
+`server =` host:port; other values are ignored). The launcher writes them there only when they differ from the
+build's settings, so a new build's addresses reach every install.
 Without a release key the launcher accepts no signed release.
 
 ## Tests

@@ -46,17 +46,6 @@ bool inside(const std::wstring& inner, const std::wstring& outer) {
     return inner.size() >= outer.size() && inner.compare(0, outer.size(), outer) == 0;
 }
 
-// Anything but the lock file, which the launcher holds while it claims the folder.
-bool holds_files(const fs::path& folder) {
-    std::error_code error;
-    for (const auto& item : fs::directory_iterator(folder, error)) {
-        if (_wcsicmp(item.path().filename().c_str(), LOCK) != 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 }  // namespace
 
 Lock::~Lock() {
@@ -66,8 +55,8 @@ Lock::~Lock() {
 Result Lock::take(const fs::path& folder) {
     release();
     std::error_code error;
-    if (!fs::is_directory(folder, error)) {
-        return Result::success();
+    if (!fs::exists(folder / RECORD, error)) {
+        return Result::success();  // not ours (yet): no file of ours goes into a folder that might be Steam's
     }
     fs::path file = folder / LOCK;
     handle = CreateFileW(file.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, OPEN_ALWAYS,
@@ -139,7 +128,7 @@ Result claim(const fs::path& folder, const fs::path& source, Record& record) {
         return Result::success();
     }
     std::error_code error;
-    if (holds_files(folder)) {
+    if (fs::exists(folder, error) && !fs::is_empty(folder, error)) {
         return Result::failure("folder", core::narrow(folder.wstring()) +
                                              " already holds files the launcher did not make: choose an empty folder");
     }

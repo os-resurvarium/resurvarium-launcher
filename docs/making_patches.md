@@ -102,7 +102,7 @@ The proxy reads `runtime.cfg` beside itself (`game\binaries\x64`); without it th
 | `release` | the signed release whose files are in place |
 | `launcher`, `checked` | the launcher's exe, and when it last checked the files (unix seconds) |
 | `stale_check`, `stale_after_hours` | `1`: a direct start longer than `stale_after_hours` (default 24) after the last check opens the launcher instead |
-| `texts` | the packages' texts file (`key<TAB>text` per line) |
+| `texts` | the packages' texts file (`key<TAB>text` per line); the launcher does not write it yet: add it by hand |
 
 ## Testing
 

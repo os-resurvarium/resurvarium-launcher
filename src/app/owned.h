@@ -23,7 +23,7 @@ public:
     ~Lock();
     Lock(const Lock&) = delete;
     Lock& operator=(const Lock&) = delete;
-    // "busy" when another launcher holds it; a folder that does not exist yet has nothing to hold
+    // "busy" when another launcher holds it; a folder without the record is not ours and has nothing to hold
     Result take(const std::filesystem::path& folder);
     bool held() const;
     void release();

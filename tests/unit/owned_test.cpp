@@ -287,6 +287,11 @@ int run_tests() {
         fs::remove(added);
     }
     expect(!fs::exists(folder / owned::LOCK), "the lock file goes with its launcher");
+    {
+        owned::Lock unclaimed;
+        expect(unclaimed.take(steam).ok && !unclaimed.held() && !fs::exists(steam / owned::LOCK),
+               "a folder that is not the launcher's (here Steam's) gets no lock file");
+    }
 
     // cancel during a download: the folder stays, the partial part resumes next time
     std::string archive_v3(300000, '3');
@@ -358,7 +363,6 @@ int run_tests() {
 
     // copies when links are not possible (another drive; here: links switched off)
     fs::path copied = root / L"Copied";
-    fs::create_directories(copied);  // an empty folder the player chose: locked before the claim, which allows that
     update::Request copy = request_for(steam, copied, nullptr, "proxy v1");
     copy.allow_links = false;
     done = update::run(copy, hashes, host.fetch(), quiet, cancel, summary);
