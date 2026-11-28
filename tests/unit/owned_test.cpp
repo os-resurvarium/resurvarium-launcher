@@ -188,23 +188,31 @@ int run_tests() {
     update::inspect(first, hashes, quiet, cancel, pending);
     expect(pending.claimed && pending.files == 0, "a check after setup: nothing left");
 
-    // an update from a signed list: a changed archive, a file of ours, a removal, a hosted file
+    // an update from a signed list: a patched archive, a file of ours, a removal, a hosted file
     std::string archive_v2(300000, 'R');
     host.serve(archive_v2);
     host.serve("new mode package");
-    std::string text = "base https://host.test/files/\n" + line("exe 0.69d", "game/binaries/x64/survarium.exe") +
-                       line(ORIGINAL_DLL, "game/binaries/x64/vostok_scaleform.dll") +
-                       line(archive_v2, "game/resources.00.db") + line("steam's read-only file", "game/read only.db") +
-                       line("language 1", "launcher.cfg", "?") + line("new mode package", "game/resources.80.db", "!");
+    std::string game_lines = "base https://host.test/files/\n" + line("exe 0.69d", "game/binaries/x64/survarium.exe") +
+                             line(ORIGINAL_DLL, "game/binaries/x64/vostok_scaleform.dll");
+    std::string rest = line("steam's read-only file", "game/read only.db") + line("language 1", "launcher.cfg", "?") +
+                       line("new mode package", "game/resources.80.db", "!");
     file_list::List list;
     std::string error;
+    expect(file_list::parse(game_lines + line(archive_v2, "game/resources.00.db") + rest, list, error),
+           "a list whose game file Steam's copy lacks parses");
+    host.calls = 0;
+    done = update::run(request_for(steam, folder, &list, "proxy v1"), hashes, host.fetch(), quiet, cancel, summary);
+    expect(!done.ok && done.problem == "steam_files" && host.calls == 0 &&
+               disk::link_count(folder / L"game" / L"resources.00.db") == 2,
+           "a game file Steam's copy lacks is never downloaded: the player's copy must be repaired");
+    std::string text = game_lines + line(archive_v2, "game/resources.00.db", "!") + rest;
     expect(file_list::parse(text, list, error), "the release's list parses");
     update::Request second = request_for(steam, folder, &list, "proxy v1");
     done = update::run(second, hashes, host.fetch(), quiet, cancel, summary);
-    expect(done.ok && summary.downloaded == 2, "update: the changed archive and our file downloaded: " + done.detail);
+    expect(done.ok && summary.downloaded == 2, "update: the patched archive and our file downloaded: " + done.detail);
     expect(core::read_file(folder / L"game" / L"resources.00.db") == archive_v2 &&
                disk::link_count(folder / L"game" / L"resources.00.db") == 1,
-           "the changed archive replaced the link with a file of its own");
+           "the patched archive replaced the link with a file of its own");
     expect(core::read_file(folder / L"game" / L"binaries" / L"x64" / L"vostok_scaleform.dll") == "proxy v1",
            "the list's plain line for the DLL does not undo the proxy");
     steam_untouched("an update that replaced a linked file");
@@ -259,6 +267,26 @@ int run_tests() {
            "the old file is back, the added one back to its part name, the journal gone");
     fs::remove(staging::part_of(added));
     fs::remove(staging::part_of(dll));
+
+    // another launcher (another Windows user or session) is swapping in this folder: this one leaves it alone
+    {
+        owned::Lock other;
+        expect(other.take(folder).ok && other.held() && fs::exists(folder / owned::LOCK), "a launcher locks its folder");
+        write(folder / staging::JOURNAL, "# test\nA game/new.db\n");
+        write(added, "being added by the other launcher");
+        update::Request second_launcher = request_for(steam, folder, &later, "proxy v2");
+        done = update::run(second_launcher, hashes, host.fetch(), quiet, cancel, summary);
+        expect(!done.ok && done.problem == "busy" && fs::exists(folder / staging::JOURNAL) && fs::exists(added),
+               "a second launcher's update finds the folder busy and undoes nothing: " + done.detail);
+        expect(update::inspect(second_launcher, hashes, quiet, cancel, pending).problem == "busy",
+               "... its check says busy too");
+        std::vector<std::string> left;
+        expect(owned::remove_files(folder, left).problem == "busy" && owned::read(folder, record),
+               "... and its removal of the folder");
+        fs::remove(folder / staging::JOURNAL);
+        fs::remove(added);
+    }
+    expect(!fs::exists(folder / owned::LOCK), "the lock file goes with its launcher");
 
     // cancel during a download: the folder stays, the partial part resumes next time
     std::string archive_v3(300000, '3');
@@ -330,6 +358,7 @@ int run_tests() {
 
     // copies when links are not possible (another drive; here: links switched off)
     fs::path copied = root / L"Copied";
+    fs::create_directories(copied);  // an empty folder the player chose: locked before the claim, which allows that
     update::Request copy = request_for(steam, copied, nullptr, "proxy v1");
     copy.allow_links = false;
     done = update::run(copy, hashes, host.fetch(), quiet, cancel, summary);

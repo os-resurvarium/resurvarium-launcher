@@ -46,7 +46,49 @@ bool inside(const std::wstring& inner, const std::wstring& outer) {
     return inner.size() >= outer.size() && inner.compare(0, outer.size(), outer) == 0;
 }
 
+// Anything but the lock file, which the launcher holds while it claims the folder.
+bool holds_files(const fs::path& folder) {
+    std::error_code error;
+    for (const auto& item : fs::directory_iterator(folder, error)) {
+        if (_wcsicmp(item.path().filename().c_str(), LOCK) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
+
+Lock::~Lock() {
+    release();
+}
+
+Result Lock::take(const fs::path& folder) {
+    release();
+    std::error_code error;
+    if (!fs::is_directory(folder, error)) {
+        return Result::success();
+    }
+    fs::path file = folder / LOCK;
+    handle = CreateFileW(file.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, OPEN_ALWAYS,
+                         FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (handle == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION) {
+        return Result::failure("busy", "another launcher works on " + core::narrow(folder.wstring()) +
+                                           " (another Windows user or session): nothing was changed");
+    }
+    return Result::success();  // any other failure: the folder's own writes report it
+}
+
+bool Lock::held() const {
+    return handle != INVALID_HANDLE_VALUE;
+}
+
+void Lock::release() {
+    if (held()) {
+        CloseHandle(handle);
+        handle = INVALID_HANDLE_VALUE;
+    }
+}
 
 fs::path default_folder(const fs::path& source) {
     return source.root_path() / L"Resurvarium" / L"Survarium";
@@ -97,7 +139,7 @@ Result claim(const fs::path& folder, const fs::path& source, Record& record) {
         return Result::success();
     }
     std::error_code error;
-    if (fs::exists(folder, error) && !fs::is_empty(folder, error)) {
+    if (holds_files(folder)) {
         return Result::failure("folder", core::narrow(folder.wstring()) +
                                              " already holds files the launcher did not make: choose an empty folder");
     }
@@ -139,6 +181,11 @@ Result remove_files(const fs::path& folder, std::vector<std::string>& kept) {
     if (!read(folder, record)) {
         return Result::failure("folder", core::narrow(folder.wstring()) + " is not a folder the launcher made");
     }
+    Lock lock;
+    Result taken = lock.take(folder);
+    if (!taken.ok) {
+        return taken;
+    }
     std::string note;
     staging::recover(folder, note);
     std::set<fs::path> parents;
@@ -165,6 +212,7 @@ Result remove_files(const fs::path& folder, std::vector<std::string>& kept) {
     for (auto parent = parents.rbegin(); parent != parents.rend(); ++parent) {
         RemoveDirectoryW(parent->c_str());
     }
+    lock.release();  // its file goes with it, so the folder itself can go
     std::error_code error;
     for (auto item = fs::recursive_directory_iterator(folder, error); !error && item != fs::end(item);
          item.increment(error)) {

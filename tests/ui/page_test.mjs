@@ -98,7 +98,7 @@ page.send({type: 'progress', stage: 'swapping', done: 1, total: 5});
 expect(page.text('play_label') === page.texts.en.wait && page.node('b_play').disabled,
        'the swap cannot be cancelled (it runs to the end or is undone)');
 
-for (const problem of ['space', 'download', 'write', 'folder', 'steam_files', 'game_running']) {
+for (const problem of ['space', 'download', 'write', 'folder', 'steam_files', 'game_running', 'busy']) {
   for (const language of Object.keys(page.texts)) {
     expect(Boolean(page.texts[language]['problem_' + problem]), `${language}: a text for the failure "${problem}"`);
   }

@@ -4,6 +4,7 @@ set(RUNTIME_SOURCES
     ${RUNTIME_DIR}/runtime.cpp
     ${RUNTIME_DIR}/feature.cpp
     ${RUNTIME_DIR}/self_test.cpp
+    ${RUNTIME_DIR}/core/build.cpp
     ${RUNTIME_DIR}/core/deferred.cpp
     ${RUNTIME_DIR}/core/imports.cpp
     ${RUNTIME_DIR}/core/log.cpp

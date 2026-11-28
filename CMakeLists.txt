@@ -155,6 +155,8 @@ target_link_libraries(log_test PRIVATE resurvarium_core)
 add_test(NAME runtime_log COMMAND log_test)
 add_executable(settings_test tests/unit/settings_test.cpp runtime/core/settings.cpp runtime/core/text.cpp)
 add_test(NAME runtime_settings COMMAND settings_test)
+add_executable(build_gate_test tests/unit/build_gate_test.cpp runtime/core/build.cpp)
+add_test(NAME runtime_build_gate COMMAND build_gate_test)
 # run by tests/test_release_roundtrip.py
 add_executable(release_check tests/unit/release_check.cpp)
 target_link_libraries(release_check PRIVATE launcher_logic)

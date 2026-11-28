@@ -145,8 +145,10 @@ Result plan(const Request& request, const std::vector<file_list::Entry>& needed,
                                                           entry.sha256.substr(0, 12) + "...)");
             }
         }
-        if (work.method == Method::network && (!request.list || request.list->base.empty())) {
-            return Result::failure("steam_files", "Steam's copy lacks " + entry.path + " and no release can supply it");
+        // the game itself comes only from the player's own copy: a release hosts our files and "?" settings files
+        bool hosted = entry.kind != file_list::Kind::game || entry.keep;
+        if (work.method == Method::network && (!request.list || request.list->base.empty() || !hosted)) {
+            return Result::failure("steam_files", "Steam's copy lacks " + entry.path + " as the release lists it");
         }
         works.push_back(work);
     }
@@ -336,6 +338,11 @@ void detect_move(const Request& request, const owned::Record& record, Pending& p
 Result inspect(const Request& request, files::Hashes& hashes, const Report& report, const std::atomic<bool>& cancel,
                Pending& pending) {
     pending = Pending();
+    owned::Lock lock;  // read only, but a swap under way would show a half-changed folder
+    Result locked = lock.take(request.folder);
+    if (!locked.ok) {
+        return locked;
+    }
     owned::Record record;
     pending.claimed = owned::read(request.folder, record);
     pending.linked = request.allow_links && disk::can_link(request.source, request.folder);
@@ -375,6 +382,11 @@ Result inspect(const Request& request, files::Hashes& hashes, const Report& repo
 Result run(const Request& request, files::Hashes& hashes, const staging::Fetch& fetch, const Report& report,
            const std::atomic<bool>& cancel, Summary& summary) {
     summary = Summary();
+    owned::Lock lock;  // before recover: another launcher's journal is its swap in progress, not a crash
+    Result locked = lock.take(request.folder);
+    if (!locked.ok) {
+        return locked;
+    }
     if (!staging::recover(request.folder, summary.note)) {
         return Result::failure("write", summary.note);
     }
@@ -385,6 +397,12 @@ Result run(const Request& request, files::Hashes& hashes, const staging::Fetch& 
     Result claimed = owned::claim(request.folder, request.source, record);
     if (!claimed.ok) {
         return claimed;
+    }
+    if (!lock.held()) {
+        locked = lock.take(request.folder);  // the claim has just made the folder
+        if (!locked.ok) {
+            return locked;
+        }
     }
     std::map<std::string, const Extra*> extra_of;
     file_list::List wanted = wanted_files(request, extra_of);

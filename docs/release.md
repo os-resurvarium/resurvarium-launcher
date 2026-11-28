@@ -69,13 +69,15 @@ UTF-8 text, one entry per line, `#` lines are comments:
 
 ```
 base https://<host>/<folder>/
-<sha256> <size> <path>      a game file: taken from the player's Steam copy, downloaded only when that differs
+<sha256> <size> <path>      a game file: taken from the player's Steam copy only, never downloaded
 ?<sha256> <size> <path>     a file the player's settings change: written only when missing, never compared
 !<sha256> <size> <path>     one of our files: written in the launcher's own game folders only, never expected in Steam's
 -<path>                     a file a release no longer needs: deleted from the launcher's own game folders
 ```
 
-Every file is served at `base` + its SHA-256. Paths are relative to the game folder, `/` between folders; a path
+When the player's copy of a game file differs, the launcher asks for Steam's "Verify integrity" instead: the game
+itself is never hosted. A changed game file (a patch) is listed as one of ours (`!`, `files --ours`). The `!` and `?`
+files are served at `base` + their SHA-256, and `files` puts only those into the upload folder. Paths are relative to the game folder, `/` between folders; a path
 with a drive or stream (`:`), `\`, an empty, `.` or `..` part, a trailing dot or space, a control character or a
 duplicate (letter case ignored) refuses the whole list (`src/app/file_list.cpp`, the same rule in `release.py`).
 
@@ -101,7 +103,7 @@ python tools/release.py verify <launcher.json> [--public-key <hex>]
    carry the signing key's public half in its `LAUNCHER_RELEASE_KEYS`, and a development build: one that carries the text
    `NOT FOR RELEASE: development build` (put it into a build of your own that must never ship).
 2. Sign the exe with the project's Authenticode certificate (the launcher exe; the proxy DLL is inside it).
-3. `files` (only when the game files change): upload the folder's content to `--base`.
+3. `files` (only when the files change): upload the folder's content to `--base` (our files and settings files only).
 4. `sign`, then `verify`. Upload the exe and any packages first, the new `launcher.json` last.
 
 A fork that runs its own server makes its own key with `keygen` and builds its own launcher: official launchers

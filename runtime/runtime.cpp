@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../src/common.h"
+#include "core/build.h"
 #include "core/deferred.h"
 #include "core/log.h"
 #include "core/settings.h"
@@ -51,6 +52,11 @@ void start(const Settings& settings) {
     log::line("runtime started in pid %lu", GetCurrentProcessId());
     for (const std::string& problem : settings.problems) {
         log::line("runtime.cfg: %s (skipped)", problem.c_str());
+    }
+    // every patch site is an address in the 0.69d exe: another build is left exactly as it is (a self-test fails)
+    if (!build::known()) {
+        log::line("this survarium.exe is not the 0.69d build (load address, link time or size differ): no change made");
+        return;
     }
     bool packages = mount_packages(settings);
     // Without packages the game stays as shipped: the signature patch and the file redirects exist only for them.

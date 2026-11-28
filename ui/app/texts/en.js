@@ -61,6 +61,7 @@ export const EN = {
   problem_folder: 'This game folder cannot be used: choose an empty folder in Settings.',
   problem_steam_files: 'Steam\'s copy of Survarium lacks files or has other ones. In Steam: Survarium, Properties, Installed Files, Verify integrity; then try again.',
   problem_game_running: 'Close Survarium to finish the update: it is ready and goes in at once.',
+  problem_busy: 'Another Resurvarium Launcher is working on this game folder (another Windows user or session). Wait until it is done, or close it, then try again.',
   source: 'Steam copy (only read)', repair: 'Repair game files',
   moved_rebuild: 'Steam moved Survarium to {to}. The game folder {path} now holds a full copy of its own ({size}). Rebuild it beside the new Steam folder: links there need no extra space, and {size} come free here.',
   steam_gone: 'Survarium is no longer in your Steam library. The game folder keeps a full copy ({size}) and still plays.',

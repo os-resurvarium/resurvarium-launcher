@@ -142,16 +142,24 @@ Result write_whole(const fs::path& file, const std::string& bytes) {
     temporary += L".resurvarium-new";
     std::error_code error;
     fs::create_directories(file.parent_path(), error);
-    {
-        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        if (!out.flush()) {
-            out.close();
-            disk::remove(temporary);
-            return Result::failure("write", "cannot write " + core::narrow(temporary.wstring()));
-        }
+    disk::remove(temporary);  // a leftover is never opened for writing: it could be a link
+    HANDLE handle = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return Result::failure("write", "cannot write " + core::narrow(temporary.wstring()) + ": " +
+                                            windows_error(GetLastError()));
     }
-    // the file is always one the launcher wrote itself (never a link), so replacing it is safe
+    DWORD written = 0;
+    // on the disk before the rename: after a power cut NTFS may otherwise keep the new name with no data
+    bool stored = WriteFile(handle, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
+                  written == bytes.size() && FlushFileBuffers(handle);
+    DWORD write_error = GetLastError();
+    CloseHandle(handle);
+    if (!stored) {
+        disk::remove(temporary);
+        return Result::failure("write", "cannot write " + core::narrow(temporary.wstring()) + ": " +
+                                            windows_error(write_error));
+    }
+    // a rename replaces the name only: an old file linked elsewhere keeps its data
     if (!MoveFileExW(temporary.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         DWORD code = GetLastError();
         disk::remove(temporary);

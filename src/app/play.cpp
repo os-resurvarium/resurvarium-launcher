@@ -59,6 +59,12 @@ void launch() {
         std::error_code ignored;
         fs::remove(config.log, ignored);  // the runtime appends: one log per start
     }
+    if (!app.settings.token.empty()) {  // signed in: the game opens on the same account; signed out: user.cfg untouched
+        std::string note = game::remember_login(app.settings.email);
+        if (!note.empty()) {
+            log_line(note);
+        }
+    }
     account::report_start(app.settings.installed_release);
     std::string error;
     app.game = game::start(app.folder, app.settings.server, app.settings.voice, logs_folder() / L"game_log.txt", error);

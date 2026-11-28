@@ -1,10 +1,12 @@
 #include "game.h"
 #include <tlhelp32.h>
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <ctime>
 #include <fstream>
 #include "../core.h"
+#include "disk.h"
 
 namespace fs = std::filesystem;
 
@@ -18,32 +20,77 @@ std::wstring environment(const wchar_t* name) {
     return buffer;
 }
 
-// With `logging_rule debug` in user.cfg the game logs ~135 unbuffered lines a second and loses frames.
-void debug_logging_off() {
-    fs::path file = fs::path(environment(L"LOCALAPPDATA")) / L"Survarium-Steam" / L"user.cfg";
-    std::error_code error;
-    if (!fs::exists(file, error)) {
-        return;
-    }
-    std::string text = core::read_file(file), out;
-    bool found = false;
+// The game's settings, shared by every start of the Steam profile (the launcher's and a start script's).
+fs::path user_cfg() {
+    return fs::path(environment(L"LOCALAPPDATA")) / L"Survarium-Steam" / L"user.cfg";
+}
+
+// user.cfg's lines are "<key> <value>"; `line` may end in its line break.
+bool has_key(const std::string& line, const std::string& key) {
+    size_t length = key.size();
+    return line.compare(0, length, key) == 0 && line.size() > length && (line[length] == ' ' || line[length] == '\t');
+}
+
+std::string ending_of(const std::string& line) {
+    return line.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+}
+
+std::string value_of(const std::string& line, const std::string& key) {
+    size_t start = line.find_first_not_of(" \t", key.size());
+    size_t end = line.find_last_not_of(" \t\r\n");
+    return start == std::string::npos || end < start ? std::string() : line.substr(start, end - start + 1);
+}
+
+std::string folded(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char letter) {
+        return static_cast<char>(std::tolower(letter));
+    });
+    return text;
+}
+
+// One printable word with an @: anything else could add lines to the game's settings.
+bool plain_address(const std::string& email) {
+    bool printable = std::all_of(email.begin(), email.end(), [](unsigned char letter) {
+        return letter > 0x20 && letter < 0x7f;
+    });
+    return printable && !email.empty() && email.size() <= 254 && email.find('@') != std::string::npos;
+}
+
+// The file's own lines, each with its line break.
+std::vector<std::string> lines_of(const std::string& text) {
+    std::vector<std::string> lines;
     size_t start = 0;
     while (start < text.size()) {
         size_t end = text.find('\n', start);
         end = end == std::string::npos ? text.size() : end + 1;
-        std::string line = text.substr(start, end - start);
-        if (line.rfind("logging_rule", 0) == 0 && line.size() > 12 && (line[12] == ' ' || line[12] == '\t')) {
-            line = std::string("logging_rule  info") + (line.find("\r\n") != std::string::npos ? "\r\n" : "\n");
+        lines.push_back(text.substr(start, end - start));
+        start = end;
+    }
+    return lines;
+}
+
+// With `logging_rule debug` in user.cfg the game logs ~135 unbuffered lines a second and loses frames.
+void debug_logging_off() {
+    fs::path file = user_cfg();
+    std::error_code error;
+    if (!fs::exists(file, error)) {
+        return;
+    }
+    std::string text = core::read_file(file);
+    std::string out;
+    bool found = false;
+    for (std::string line : lines_of(text)) {
+        if (has_key(line, "logging_rule")) {
+            line = "logging_rule  info" + ending_of(line);
             found = true;
         }
         out += line;
-        start = end;
     }
     if (!found) {
         out += (out.empty() || out.back() == '\n' ? "" : "\r\n") + std::string("logging_rule  info\r\n");
     }
     if (out != text) {
-        std::ofstream(file, std::ios::binary | std::ios::trunc).write(out.data(), (std::streamsize)out.size());
+        disk::write_whole(file, out);
     }
 }
 
@@ -109,6 +156,47 @@ void copy_matching(const fs::path& folder, const std::vector<std::wstring>& exte
 }
 
 }  // namespace
+
+std::string with_login(const std::string& user_cfg_text, const std::string& email) {
+    std::vector<std::string> lines = lines_of(user_cfg_text);
+    bool same = std::any_of(lines.begin(), lines.end(), [&](const std::string& line) {
+        return has_key(line, "account_name") && folded(value_of(line, "account_name")) == folded(email);
+    });
+    if (same || !plain_address(email)) {
+        return user_cfg_text;
+    }
+    std::string ending = user_cfg_text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+    std::string out;
+    bool named = false;
+    for (const std::string& line : lines) {
+        if (has_key(line, "account_digest")) {
+            continue;  // the remember token belongs to the old account
+        }
+        if (has_key(line, "account_name")) {
+            out += "account_name " + email + ending_of(line);
+            named = true;
+        } else {
+            out += line;
+        }
+    }
+    return named ? out : "account_name " + email + ending + out;
+}
+
+std::string remember_login(const std::string& email) {
+    fs::path file = user_cfg();
+    std::error_code error;
+    if (!fs::exists(file, error)) {
+        return "";  // the game writes its own settings at its first start
+    }
+    std::string text = core::read_file(file);
+    std::string out = with_login(text, email);
+    if (out == text) {
+        return "";
+    }
+    Result written = disk::write_whole(file, out);
+    return written.ok ? "the game's remembered login is now the launcher's account (the game asks its password once)"
+                      : "the game's remembered login could not be changed: " + written.detail;
+}
 
 bool has_game(const fs::path& folder) {
     std::error_code ignored;

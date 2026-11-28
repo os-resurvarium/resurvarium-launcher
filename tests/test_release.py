@@ -56,7 +56,9 @@ class Files(unittest.TestCase):
         self.assertEqual(paths, [release.EXE, 'game/resources.00.db', 'launcher.cfg'])   # no logs
         self.assertTrue(lines[-1].startswith('?'))                                       # the player's settings file
         exe_sha = hashlib.sha256(b'exe').hexdigest()
-        self.assertTrue(os.path.exists(os.path.join(self.out, exe_sha)))                  # served as base + sha256
+        self.assertFalse(os.path.exists(os.path.join(self.out, exe_sha)))                 # the game is never uploaded
+        self.assertFalse(os.path.exists(os.path.join(self.out, hashlib.sha256(b'archive').hexdigest())))
+        self.assertTrue(os.path.exists(os.path.join(self.out, hashlib.sha256(b'language 1').hexdigest())))
         list_sha = hashlib.sha256(text.encode()).hexdigest()
         with open(os.path.join(self.out, list_sha), encoding='utf-8', newline='') as file:
             self.assertEqual(file.read(), text)
@@ -84,6 +86,7 @@ class Files(unittest.TestCase):
         text = release.make_files(self.game, BASE, self.out, ours=[dll], removed=['game/old.db'])
         lines = text.splitlines()
         self.assertIn('!' + hashlib.sha256(b'proxy').hexdigest() + ' 5 ' + dll, lines)
+        self.assertTrue(os.path.exists(os.path.join(self.out, hashlib.sha256(b'proxy').hexdigest())))  # served
         self.assertEqual(lines[-1], '-game/old.db')
         files = os.path.join(self.out, 'game_files.txt')
         launcher = os.path.join(self.folder.name, 'launcher.exe')

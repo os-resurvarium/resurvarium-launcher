@@ -36,6 +36,26 @@ class Page(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
+class ContentSecurityPolicy(unittest.TestCase):
+    """The page runs only its own files: no inline code, nothing from elsewhere, even if a text ever became HTML."""
+
+    def test_the_page_declares_a_strict_policy(self):
+        html = read('ui', 'app', 'index.html')
+        found = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">', html)
+        self.assertIsNotNone(found)
+        rules = dict(rule.strip().split(' ', 1) for rule in found[1].split(';'))
+        self.assertEqual(rules['default-src'], "'none'")
+        self.assertEqual(rules['script-src'], "'self'")
+        self.assertEqual(rules['style-src'], "'self'")
+        self.assertNotIn('unsafe', found[1])
+        self.assertLess(html.find('Content-Security-Policy'), html.find('<link'), 'before anything loads')
+
+    def test_the_page_has_no_inline_code(self):
+        html = read('ui', 'app', 'index.html')
+        self.assertIsNone(re.search(r'<script(?![^>]*\bsrc=)', html), 'every script is a file')
+        self.assertIsNone(re.search(r'\son[a-z]+=|\sstyle=|<style|javascript:', html))
+
+
 class Packaging(unittest.TestCase):
     def page_files(self):
         found = glob.glob(os.path.join(APP, '**', '*'), recursive=True)

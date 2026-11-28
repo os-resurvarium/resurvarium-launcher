@@ -18,6 +18,12 @@ void close(const std::vector<DWORD>& process_ids);
 // Null with `error` when it cannot start.
 HANDLE start(const std::filesystem::path& folder, const std::string& server, const std::string& voice,
              const std::filesystem::path& game_log, std::string& error);
+// user.cfg's text with `email` as the remembered login (account_name) and without the old account's remember token
+// (account_digest), so the game shows that account and asks its password once. Unchanged when the login is already
+// `email` (letter case ignored) or `email` is no plain address; every other line stays as it is.
+std::string with_login(const std::string& user_cfg_text, const std::string& email);
+// Rewrites %LOCALAPPDATA%\Survarium-Steam\user.cfg with with_login; a missing file stays missing. A note for the log.
+std::string remember_login(const std::string& email);
 // Zips the game's logs and fresh crash reports for support; the newest 5 zips are kept.
 std::filesystem::path save_logs(const std::filesystem::path& game_log, const std::filesystem::path& logs_folder);
 

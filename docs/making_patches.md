@@ -67,6 +67,8 @@ your own); nothing else needs to know about it.
 
 ## Finding the place, and changing it safely
 
+- The runtime starts only in the 0.69d `survarium.exe`: before any feature it checks the exe's load address, link
+  time and image size (`runtime/core/build.cpp`, `src/common.h`), and in another build it changes nothing.
 - Find the code you want to change by a **byte pattern**: a run of the game's bytes around it that occurs once and
   says what the code is. Never trust an address alone: write down the bytes you expect there.
 - **Check the original bytes before every change.** `memory::apply` (byte patches, all or nothing),

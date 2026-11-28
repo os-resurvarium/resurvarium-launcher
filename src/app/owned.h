@@ -1,5 +1,7 @@
 // The launcher's own game folder; its record names every file put there, so an uninstall removes exactly those.
 #pragma once
+#include <windows.h>
+
 #include <filesystem>
 #include <set>
 #include <string>
@@ -11,6 +13,24 @@
 namespace owned {
 
 constexpr wchar_t RECORD[] = L"resurvarium_install.txt";  // at the folder's top; its presence makes the folder ours
+constexpr wchar_t LOCK[] = L"resurvarium_lock.txt";        // open while a launcher works on the folder
+
+// Held while a launcher checks, updates or removes the folder, so a second one (another Windows user or session,
+// which the single-instance mutex does not see) never undoes a swap under the first. The file goes with the handle.
+class Lock {
+public:
+    Lock() = default;
+    ~Lock();
+    Lock(const Lock&) = delete;
+    Lock& operator=(const Lock&) = delete;
+    // "busy" when another launcher holds it; a folder that does not exist yet has nothing to hold
+    Result take(const std::filesystem::path& folder);
+    bool held() const;
+    void release();
+
+private:
+    HANDLE handle = INVALID_HANDLE_VALUE;
+};
 
 struct Record {
     std::filesystem::path source;     // never written

@@ -100,7 +100,10 @@ void pick_place() {
 }
 
 void save_settings(const std::string& message) {
-    app.settings.voice = json::string_field(message, "voice", app.settings.voice);
+    std::string voice = json::string_field(message, "voice", app.settings.voice);
+    if (settings::valid_voice(voice)) {  // it reaches the game's command line and two settings files
+        app.settings.voice = voice;
+    }
     app.settings.hide = json::bool_field(message, "hide", app.settings.hide);
     bool was_on = app.settings.visual_patch;
     app.settings.visual_patch = json::bool_field(message, "visual_patch", app.settings.visual_patch);

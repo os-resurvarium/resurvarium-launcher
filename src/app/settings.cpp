@@ -4,7 +4,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <sstream>
 #include "../core.h"
+#include "disk.h"
 
 namespace settings {
 
@@ -60,7 +62,28 @@ void unprotect(const std::string& hex, Settings& values) {
     }
 }
 
+bool host_name(const std::string& host) {
+    return !host.empty() && host.size() <= 253 &&
+           host.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") == std::string::npos;
+}
+
 }  // namespace
+
+bool valid_voice(const std::string& voice) {
+    return voice == "auto" || core::known_language(voice);
+}
+
+bool valid_server(const std::string& server) {
+    size_t colon = server.rfind(':');
+    std::string port = colon == std::string::npos ? "" : server.substr(colon + 1);
+    bool port_ok = !port.empty() && port.size() <= 5 && port.find_first_not_of("0123456789") == std::string::npos &&
+                   std::stol(port) > 0 && std::stol(port) <= 65535;
+    return port_ok && host_name(server.substr(0, colon));
+}
+
+bool valid_site(const std::string& site) {
+    return host_name(site);
+}
 
 std::filesystem::path data_folder() {
     wchar_t buffer[MAX_PATH * 2] = {};
@@ -90,17 +113,17 @@ Settings load() {
         } else if (key == "installed_release") {
             values.installed_release = strtoll(value.c_str(), nullptr, 10);
         } else if (key == "voice") {
-            values.voice = value;
+            values.voice = valid_voice(value) ? value : "auto";
         } else if (key == "hide") {
             values.hide = value != "0";
         } else if (key == "visual_patch") {
             values.visual_patch = value == "1";
         } else if (key == "ui_lang") {
             values.ui_lang = value;
-        } else if (key == "server" && !value.empty()) {
+        } else if (key == "server" && valid_server(value)) {
             values.server = value;
             defaults_in_file = defaults_in_file || value == DEFAULT_SERVER;
-        } else if (key == "site" && !value.empty()) {
+        } else if (key == "site" && valid_site(value)) {
             values.site = value;
             defaults_in_file = defaults_in_file || value == DEFAULT_SITE;
         } else if (key == "checked") {
@@ -118,8 +141,8 @@ Settings load() {
     return values;
 }
 
-void save(const Settings& values) {
-    std::ofstream out(file(), std::ios::binary | std::ios::trunc);
+Result save(const Settings& values) {
+    std::ostringstream out;
     out << "# Resurvarium Launcher settings (the launcher writes this file)\n";
     out << "game_path = " << values.game_path << "\n";
     out << "install_path = " << values.install_path << "\n";
@@ -138,6 +161,8 @@ void save(const Settings& values) {
     out << "checked = " << values.checked << "\n";
     out << "release_sequence = " << values.release_sequence << "\n";
     out << "account = " << protect(values.email, values.token) << "\n";
+    // it holds the rollback anchor and the token: a crash leaves the old file or the new one, never half of one
+    return disk::write_whole(file(), out.str());
 }
 
 }  // namespace settings

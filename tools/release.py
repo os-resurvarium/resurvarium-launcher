@@ -75,9 +75,9 @@ def make_files(folder, base, out, skipped=SKIPPED, kept=KEPT, ours=(), removed=(
         listed.add(relative.lower())
         total += size
         target = os.path.join(out, sha256)
-        if not os.path.exists(target):
+        if marker and not os.path.exists(target):  # never a game file: launchers take those from the player's copy
             shutil.copyfile(full, target)
-        print(f'{size:>12} {relative}')
+        print(f'{size:>12} {marker or " "}{relative}')
     for relative in removed:
         assert safe_path(relative) and relative.lower() not in listed, f'--removed {relative}: not a free, safe path'
         lines.append(f'-{relative}')
@@ -320,8 +320,8 @@ def main():
     signing.add_argument('--launcher-exe', required=True)
     signing.add_argument('--launcher-url', required=True, help='where the exe is served: a new name per version')
     signing.add_argument('--out', required=True)
-    signing.add_argument('--files', help='game_files.txt from the files command (uploaded first): launchers fetch '
-                                         'whatever game file differs')
+    signing.add_argument('--files', help='game_files.txt from the files command (uploaded first): launchers check '
+                                         'the game files against it and fetch our files')
     checking = commands.add_parser('verify')
     checking.add_argument('manifest')
     checking.add_argument('--public-key', help='the public half as keygen prints it (default: the --key file\'s)')
@@ -329,7 +329,8 @@ def main():
     listing = commands.add_parser('files')
     listing.add_argument('--game', required=True, help='a clean game folder (the one with launcher.cfg)')
     listing.add_argument('--base', required=True, help='https address the upload folder is served from, ending in /')
-    listing.add_argument('--out', required=True, help='the upload folder (files under their SHA-256 names)')
+    listing.add_argument('--out', required=True,
+                         help='the upload folder: our files and settings files under their SHA-256 names, never the game')
     listing.add_argument('--skip', action='append', default=[], help='another path pattern to leave out')
     listing.add_argument('--ours', action='append', default=[],
                          help='a path pattern of our own files ("!": only in the launchers\' own game folders)')

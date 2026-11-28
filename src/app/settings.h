@@ -5,6 +5,7 @@
 #include <string>
 
 #include "endpoints.h"
+#include "result.h"
 
 namespace settings {
 
@@ -26,8 +27,13 @@ struct Settings {
     std::string token;
 };
 
+// The values that reach the game's command line and the launcher's files: anything else is refused.
+bool valid_voice(const std::string& voice);    // auto, or a language of core::language_of
+bool valid_server(const std::string& server);  // host:port
+bool valid_site(const std::string& site);      // a host name
+
 std::filesystem::path data_folder();
 Settings load();
-void save(const Settings& values);
+Result save(const Settings& values);
 
 }  // namespace settings
