@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {TEXTS} from '../../ui/app/page/i18n.js';
-import {connectionLine, patchNote, updateRows} from '../../ui/app/page/notices.js';
+import {connectionLine, movePlanText, patchNote, updateRows} from '../../ui/app/page/notices.js';
 import {currentView, nextProgress, playButton, playCommand, progressBar, progressLines, stageChanged, startsNewRun,
         statusLines} from '../../ui/app/page/phases.js';
 
@@ -54,6 +54,18 @@ test('the status line names the setup\'s size and the free space', () => {
   assert.equal(statusLines(state('update'), 'en').detail, '4 files to update from your game files.');
 });
 
+test('another launcher holding the folder is said plainly and blocks Play; a failed job leaves Play open', () => {
+  assert.deepEqual(playButton('busy', null), {label: 'wait', disabled: true, alert: false});
+  assert.equal(playCommand('busy'), '');
+  const busy = statusLines(state('busy'), 'en');
+  assert.equal(busy.title, 'The game folder is in use by another launcher');
+  assert.ok(busy.detail.startsWith('Another Resurvarium Launcher is working on this game folder'), busy.detail);
+  const failed = state('ready', {problem: 'write', problem_info: {count: 0, file: 'game/resources.01.db', reason: 'in_use'}});
+  assert.deepEqual(playButton('ready', null), {label: 'play', disabled: false, alert: false});
+  assert.equal(statusLines(failed, 'en').warn, true);
+  assert.ok(statusLines(failed, 'en').detail.includes('game/resources.01.db'), statusLines(failed, 'en').detail);
+});
+
 test('a ready game says what the check compared, never more', () => {
   const full = state('ready', {verified: {level: 'full', reason: '', online: true, checked: 1764000000}});
   assert.deepEqual(statusLines(full, 'en'), {title: 'Game files verified', detail: '', warn: false});
@@ -76,6 +88,48 @@ test('game files that do not verify are counted and the first is named, with the
   assert.equal(detail, '3 game files are missing or different in C:\\Steam\\Survarium (the first: ' +
                'game/resources.00.db). Choose a complete game folder to repair from (Settings, Game files), then ' +
                'try again.');
+});
+
+test('moving the game folder: the question says where, how much and that the old folder goes; refusals say why', () => {
+  const plan = {to: 'C:\\Games\\Survarium', from: 'G:\\Resurvarium\\Survarium', source: 'G:\\Game', refusal: '',
+                linked: false, copy_bytes: 23 * GB, needed_bytes: 24 * GB, free_bytes: 34 * GB};
+  const copy = movePlanText(plan, 'en');
+  assert.equal(copy.question, true);
+  assert.equal(copy.title, 'Move the game folder?');
+  assert.equal(copy.text, 'The game folder will be built at C:\\Games\\Survarium. That is another drive than your game ' +
+               'files, so every file is copied: 23 GB (34 GB free there). The current game folder ' +
+               'G:\\Resurvarium\\Survarium is removed afterwards.');
+  const linked = movePlanText({...plan, to: 'G:\\New', linked: true, copy_bytes: 4096}, 'en');
+  assert.ok(linked.question && linked.text.includes('linked') && linked.text.includes('1 MB') &&
+            linked.text.includes('removed afterwards'), linked.text);
+  const space = movePlanText({...plan, refusal: 'space', free_bytes: 10 * GB}, 'en');
+  assert.equal(space.question, false);
+  assert.ok(space.text.includes('24 GB') && space.text.includes('10 GB'), space.text);  // the copy and its reserve
+  for (const language of ['en', 'ru', 'uk']) {
+    for (const refusal of ['same', 'inside_folder', 'inside_source', 'not_empty', 'space']) {
+      const refused = movePlanText({...plan, refusal}, language);
+      assert.ok(!refused.question && refused.text.length > 15 && !refused.text.includes('{') &&
+                !refused.text.startsWith('move_'), `${language} ${refusal}: ${refused.text}`);
+    }
+    for (const way of [true, false]) {
+      const text = movePlanText({...plan, linked: way}, language).text;
+      assert.ok(text.includes(plan.to) && text.includes(plan.from) && !text.includes('{'), `${language}: ${text}`);
+    }
+  }
+});
+
+test('a file that could not be put in place is named with the reason, in every language', () => {
+  const failed = state('update', {problem: 'write', problem_info: {count: 0, file: 'game/resources.07.db', reason: 'in_use'}});
+  assert.equal(statusLines(failed, 'en').detail, 'A file could not be put in place: game/resources.07.db (another ' +
+               'program has it open). Close the game and any program that uses this file, then try again. Details: ' +
+               'Settings, Open logs folder.');
+  for (const language of ['en', 'ru', 'uk']) {
+    for (const reason of ['in_use', 'denied', 'too_long', 'full', 'other', '']) {
+      const info = {count: 0, file: 'game/a.db', reason};
+      const detail = statusLines(state('update', {problem: 'write', problem_info: info}), language).detail;
+      assert.ok(detail.includes('game/a.db') && !detail.includes('{') && !detail.includes('write_'), `${language} ${reason}: ${detail}`);
+    }
+  }
 });
 
 test('the texts name folders and files, never a store', () => {

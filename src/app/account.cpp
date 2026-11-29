@@ -130,7 +130,7 @@ void apply(Reply* reply) {
         return;
     }
     if (reply->call == "players") {  // the Players tab: the server's list as it is, null when it did not answer
-        ui::post("{\"type\":\"players\",\"data\":" + (answered(*reply) ? reply->body : std::string("null")) + "}");
+        ui::post(json::text_message("players", "data", answered(*reply) ? reply->body : std::string()));
         return;
     }
     if (reply->call == "join") {  // sent, or never will be (expired, squad full, blocked): only "offline" is retried

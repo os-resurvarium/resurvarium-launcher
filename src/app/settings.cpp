@@ -111,6 +111,10 @@ Settings load() {
             values.game_path = value;
         } else if (key == "install_path") {
             values.install_path = value;
+        } else if (key == "move_to") {
+            values.move_to = value;
+        } else if (key == "move_from") {
+            values.move_from = value;
         } else if (key == "installed_release") {
             values.installed_release = strtoll(value.c_str(), nullptr, 10);
         } else if (key == "voice") {
@@ -153,6 +157,8 @@ Result save(const Settings& values) {
     out << "# Resurvarium Launcher settings (the launcher writes this file)\n";
     out << "game_path = " << values.game_path << "\n";
     out << "install_path = " << values.install_path << "\n";
+    out << "move_to = " << values.move_to << "\n";
+    out << "move_from = " << values.move_from << "\n";
     out << "installed_release = " << values.installed_release << "\n";
     out << "voice = " << values.voice << "\n";
     out << "hide = " << (values.hide ? "1" : "0") << "\n";

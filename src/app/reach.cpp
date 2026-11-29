@@ -26,6 +26,8 @@ constexpr size_t MILLISECONDS_AT = 12;
 constexpr size_t NUMBER_AT = 16;
 constexpr size_t COOKIE_AT = 24;
 constexpr unsigned HELLO_EVERY_MS = 250;  // a lost hello is sent again, so one lost packet is not "blocked"
+// a ping without its echo by then is sent once more (a lost ping counts only when its second copy is lost too)
+constexpr unsigned PING_AGAIN_MS = 250;
 constexpr unsigned WAIT_SLICE_MS = 50;
 
 void put_number(std::string& datagram, size_t at, unsigned value, size_t bytes) {
@@ -58,6 +60,9 @@ struct Target {
     std::string cookie;
     bool hello_sent = false;
     unsigned last_hello = 0;
+    unsigned pings_sent = 0;   // when the pings went out
+    bool pings_again = false;  // the missing ones were sent once more
+    unsigned echoed = 0;       // one bit per ping that came back (small ones, then large ones)
 };
 
 class Stopwatch {
@@ -76,6 +81,7 @@ void send_to(SOCKET udp, const Target& target, const std::string& datagram) {
            reinterpret_cast<const sockaddr*>(&target.address), sizeof(target.address));
 }
 
+// Every ping that has not come back yet (at first: all of them).
 void send_pings(SOCKET udp, Target& target, size_t index, const std::string& number, unsigned now,
                 const entries::Policy& policy) {
     Packet ping;
@@ -84,7 +90,11 @@ void send_pings(SOCKET udp, Target& target, size_t index, const std::string& num
     ping.number = number;
     ping.cookie = target.cookie;
     int total = policy.pings + policy.large_pings;
+    target.pings_sent = now;
     for (int count = 0; count < total; count++) {
+        if (target.echoed & (1u << count)) {
+            continue;
+        }
         bool large = count >= policy.pings;
         ping.sequence = static_cast<unsigned>(index << 8) | static_cast<unsigned>(count);
         send_to(udp, target, build(ping, large ? static_cast<size_t>(policy.large_bytes) : HEADER_BYTES));
@@ -119,7 +129,12 @@ void take_reply(SOCKET udp, std::vector<Target>& targets, const sockaddr_in& fro
         note_delay(*target.result, reply.milliseconds, now);
         send_pings(udp, target, index, number, now, policy);
     } else if (reply.kind == PONG && target.result->answered) {
-        bool large = static_cast<int>(reply.sequence & 0xFF) >= policy.pings;
+        int count = static_cast<int>(reply.sequence & 0xFF);
+        if (count >= policy.pings + policy.large_pings || (target.echoed & (1u << count))) {
+            return;  // a ping sent twice counts once
+        }
+        target.echoed |= 1u << count;
+        bool large = count >= policy.pings;
         if (large) {
             target.result->large_pongs++;
         } else {
@@ -157,6 +172,17 @@ void set_nonblocking(SOCKET socket_handle) {
     ioctlsocket(socket_handle, FIONBIO, &on);
 }
 
+SOCKET start_connect(const sockaddr_in& address) {
+    SOCKET tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    set_nonblocking(tcp);
+    connect(tcp, reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+    return tcp;
+}
+
+bool all_echoed(const Target& target, const entries::Policy& policy) {
+    return target.echoed == (1u << (policy.pings + policy.large_pings)) - 1;
+}
+
 void probe_entry(EntryResult& result, const entries::Policy& policy) {
     sockaddr_in host{};
     if (!resolve(result.entry.host, host, result.address)) {
@@ -164,14 +190,13 @@ void probe_entry(EntryResult& result, const entries::Policy& policy) {
     }
     Stopwatch watch;
     std::string number = random_number();
-    SOCKET tcp = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    set_nonblocking(tcp);
     set_nonblocking(udp);
     sockaddr_in login = host;
     login.sin_port = htons(static_cast<u_short>(result.entry.login));
-    connect(tcp, reinterpret_cast<const sockaddr*>(&login), sizeof(login));
-    bool tcp_open = true;
+    // the sign-in port: a connect that failed, or still has no answer at half the time, gets a second one beside it
+    std::vector<SOCKET> connects{start_connect(login)};
+    bool tried_twice = false;
 
     std::vector<Target> targets;
     std::vector<PortResult*> ports{&result.lobby};
@@ -201,6 +226,16 @@ void probe_entry(EntryResult& result, const entries::Policy& policy) {
                 target.hello_sent = true;
                 target.last_hello = now;
             }
+            if (target.result->answered && !target.pings_again && now - target.pings_sent >= PING_AGAIN_MS &&
+                !all_echoed(target, policy)) {
+                send_pings(udp, target, index, number, now, policy);
+                target.pings_again = true;
+            }
+        }
+        bool first_over = connects.empty() || now >= static_cast<unsigned>(policy.timeout_ms) / 2;
+        if (!result.login && !tried_twice && first_over) {
+            connects.push_back(start_connect(login));
+            tried_twice = true;
         }
         fd_set readable;
         fd_set writable;
@@ -209,16 +244,20 @@ void probe_entry(EntryResult& result, const entries::Policy& policy) {
         FD_ZERO(&writable);
         FD_ZERO(&failed);
         FD_SET(udp, &readable);
-        if (tcp_open) {
+        for (SOCKET tcp : connects) {
             FD_SET(tcp, &writable);
             FD_SET(tcp, &failed);
         }
         timeval slice{0, static_cast<long>(WAIT_SLICE_MS) * 1000};
         select(0, &readable, &writable, &failed, &slice);
-        if (tcp_open && (FD_ISSET(tcp, &writable) || FD_ISSET(tcp, &failed))) {
-            result.login = FD_ISSET(tcp, &writable) != 0;
-            closesocket(tcp);
-            tcp_open = false;
+        for (auto tcp = connects.begin(); tcp != connects.end();) {
+            if (FD_ISSET(*tcp, &writable) || FD_ISSET(*tcp, &failed)) {
+                result.login = result.login || FD_ISSET(*tcp, &writable) != 0;
+                closesocket(*tcp);
+                tcp = connects.erase(tcp);
+            } else {
+                ++tcp;
+            }
         }
         char buffer[2048];
         sockaddr_in from{};
@@ -230,11 +269,12 @@ void probe_entry(EntryResult& result, const entries::Policy& policy) {
             from_size = sizeof(from);
             received = recvfrom(udp, buffer, sizeof(buffer), 0, reinterpret_cast<sockaddr*>(&from), &from_size);
         }
-        if (!tcp_open && all_answers_in(targets)) {
+        bool sign_in_known = result.login || (tried_twice && connects.empty());
+        if (sign_in_known && all_answers_in(targets)) {
             break;
         }
     }
-    if (tcp_open) {
+    for (SOCKET tcp : connects) {
         closesocket(tcp);
     }
     closesocket(udp);

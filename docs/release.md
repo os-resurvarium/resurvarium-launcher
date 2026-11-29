@@ -74,6 +74,22 @@ A refused release is logged once per reason in `session\launcher.log` as `signed
 `tests/test_release_roundtrip.py` signs with `release.py` and a test key and checks each reason with the C++
 verifier (`release_check`, built with the tests).
 
+## What counts as the game
+
+The launcher takes from the folder it builds from only what is the game's, and nothing else that lies there is ever
+read, linked, copied or recorded:
+
+- **with a signed file list**: exactly the files the list names;
+- **without one**: the layout every 0.69d install has (`src/app/owned.cpp`, `game_path`): `launcher.cfg`,
+  `survarium_install_script.vdf` and `uninstall.sus` at the top, `game/resources.NN.db`, and what lies under
+  `game/binaries`, `game/launcher` and `game/resources`. `release.py files` lists by the same rule.
+
+A game folder that an older launcher (up to 1.2.1) filled with other files that lay beside the game is put right at
+the next check: such a file, or an unfinished part of one, leaves the launcher's folder only when the folder it was
+built from still holds it (as the same file under its own name: a hard link whose link count shows the second name,
+or as a copy with the same bytes); otherwise it stays where it is and is only taken out of the launcher's record.
+The log says how many left and how many stayed.
+
 ## The file list
 
 UTF-8 text, one entry per line, `#` lines are comments:
@@ -85,6 +101,13 @@ base https://<host>/<folder>/
 !<sha256> <size> <path>     one of our files: written in the launcher's own game folders only, never expected in the player's files
 -<path>                     a file a release no longer needs: deleted from the launcher's own game folders
 ```
+
+The list is metadata: names, sizes and SHA-256 of the game's files (for 0.69d about 125 lines, 12 KB). A plain line
+is never downloaded; `base` serves only the `!` files (ours) and the `?` file, which today is `launcher.cfg`, the
+game's 1 KB settings file, written only where a player's folder lacks it. The list is made from a clean install:
+`python tools/release.py files --game <game folder> --base https://<host>/game/ --out <upload folder>`, uploaded
+(the list under its SHA-256 name, and those few files), and named in the signed text by `sign --files`. With it the
+launcher compares every game file and says "Game files verified".
 
 When the player's copy of a game file is missing or differs, the launcher counts and names those files and asks for a
 complete game folder to repair from: the game itself is never hosted. A game folder is usable when its files are the

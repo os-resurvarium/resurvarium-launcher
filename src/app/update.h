@@ -37,6 +37,7 @@ struct Pending {
     bool claimed = false;
     int files = 0;
     int removals = 0;
+    std::string first;  // the first file to put in place or take out: with the counts, what the work is about
     long long download_bytes = 0;
     long long copy_bytes = 0;
     bool linked = true;
@@ -50,6 +51,8 @@ struct Pending {
 };
 
 struct Summary {
+    int taken_out = 0;  // files that were never the game's, removed from the game folder (the source still has them)
+    int left = 0;       // such files left where they are: the launcher could not prove the source still has them
     int linked = 0;
     int copied = 0;
     int downloaded = 0;

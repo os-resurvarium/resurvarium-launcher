@@ -142,9 +142,9 @@ int run_tests() {
     write(steam / L"game" / L"binaries" / L"x64" / L"survarium.exe", "exe 0.69d");
     write(steam / L"game" / L"binaries" / L"x64" / L"vostok_scaleform.dll", ORIGINAL_DLL);
     write(steam / L"game" / L"resources.00.db", std::string(300000, 'r'));
-    write(steam / L"game" / L"read only.db", "steam's read-only file");
+    write(steam / L"game" / L"resources.09.db", "steam's read-only file");
     // as a real file carries it: NTFS sets the archive flag (a backup tools' flag) on a file that gains a hard link
-    SetFileAttributesW((steam / L"game" / L"read only.db").c_str(), FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_ARCHIVE);
+    SetFileAttributesW((steam / L"game" / L"resources.09.db").c_str(), FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_ARCHIVE);
     write(steam / L"launcher.cfg", "language 1");
     write(steam / L"game_log.txt", "a played install's log");
     const auto steam_before = snapshot(steam);
@@ -194,7 +194,7 @@ int run_tests() {
     host.serve("new mode package");
     std::string game_lines = "base https://host.test/files/\n" + line("exe 0.69d", "game/binaries/x64/survarium.exe") +
                              line(ORIGINAL_DLL, "game/binaries/x64/vostok_scaleform.dll");
-    std::string rest = line("steam's read-only file", "game/read only.db") + line("language 1", "launcher.cfg", "?") +
+    std::string rest = line("steam's read-only file", "game/resources.09.db") + line("language 1", "launcher.cfg", "?") +
                        line("new mode package", "game/resources.80.db", "!");
     file_list::List list;
     std::string error;
@@ -404,7 +404,7 @@ int run_tests() {
     fs::path library_b = root / L"LibraryB" / L"Survarium";
     fs::create_directories(library_a.parent_path());
     fs::copy(steam, library_a, fs::copy_options::recursive);
-    SetFileAttributesW((library_a / L"game" / L"read only.db").c_str(), FILE_ATTRIBUTE_NORMAL);
+    SetFileAttributesW((library_a / L"game" / L"resources.09.db").c_str(), FILE_ATTRIBUTE_NORMAL);
     fs::path life = root / L"Lifecycle";
     update::Request built = request_for(library_a, life, nullptr, "proxy v1");
     done = update::run(built, hashes, host.fetch(), quiet, cancel, summary);
@@ -427,7 +427,7 @@ int run_tests() {
     fs::path copied_steam = root / L"LibraryC" / L"Survarium";
     fs::create_directories(copied_steam.parent_path());
     fs::copy(steam, copied_steam, fs::copy_options::recursive);
-    SetFileAttributesW((copied_steam / L"game" / L"read only.db").c_str(), FILE_ATTRIBUTE_NORMAL);
+    SetFileAttributesW((copied_steam / L"game" / L"resources.09.db").c_str(), FILE_ATTRIBUTE_NORMAL);
     fs::path copied_again = root / L"CopiedAgain";
     fs::path copied_archive = copied_again / L"game" / L"resources.00.db";
     update::Request copies = request_for(copied_steam, copied_again, nullptr, "proxy v1");
@@ -510,7 +510,7 @@ int run_tests() {
     expect(release::older("1.2.9", "1.2.10") && !release::older("1.3.0", "1.2.10") && !release::older("1.2", "1.2.0"),
            "dotted versions compare number by number");
 
-    SetFileAttributesW((steam / L"game" / L"read only.db").c_str(), FILE_ATTRIBUTE_NORMAL);
+    SetFileAttributesW((steam / L"game" / L"resources.09.db").c_str(), FILE_ATTRIBUTE_NORMAL);
     fs::remove_all(root);
     CoUninitialize();
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);

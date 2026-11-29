@@ -3,12 +3,14 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cwctype>
 #include <sstream>
 
 #include "../core.h"
 #include "disk.h"
 #include "files.h"
+#include "layout.h"
 #include "staging.h"
 
 namespace fs = std::filesystem;
@@ -17,19 +19,41 @@ namespace owned {
 
 namespace {
 
-// what a played install collects (in step with release.py's SKIPPED)
-bool skipped(const std::string& path) {
-    std::string lower = path;
-    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char letter) {
+// The wide names the folder's code uses are layout.h's, letter for letter.
+constexpr bool same_name(const char* narrow, const wchar_t* wide) {
+    return *narrow == *wide && (*narrow == '\0' || same_name(narrow + 1, wide + 1));
+}
+static_assert(same_name(layout::RECORD, RECORD) && same_name(layout::LOCK, LOCK), "owned.h names are layout.h's");
+static_assert(same_name(layout::JOURNAL, staging::JOURNAL) && same_name(layout::PART, staging::PART) &&
+                  same_name(layout::OLD, staging::OLD),
+              "staging.h names are layout.h's");
+
+std::string lowered(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char letter) {
         return static_cast<char>(std::tolower(letter));
     });
-    auto ends_with = [&](const std::string& tail) {
-        return lower.size() >= tail.size() && lower.compare(lower.size() - tail.size(), tail.size(), tail) == 0;
-    };
+    return text;
+}
+
+bool ends_with(const std::string& text, const std::string& tail) {
+    return text.size() >= tail.size() && text.compare(text.size() - tail.size(), tail.size(), tail) == 0;
+}
+
+// what a played install collects (in step with release.py's SKIPPED)
+bool skipped(const std::string& path) {
+    std::string lower = lowered(path);
     return lower == "game_log.txt" || lower.rfind("survarium_logs/", 0) == 0 || lower.rfind("temp/", 0) == 0 ||
-           ends_with(".bat") || ends_with(".vbs") || lower.find(".resurvarium") != std::string::npos ||
-           lower == "resurvarium_install.txt" || lower == "resurvarium_swap.txt" ||
-           lower == "game/binaries/x64/runtime.cfg" || lower == "game/binaries/x64/runtime_selftest.cfg";
+           ends_with(lower, ".bat") || ends_with(lower, ".vbs");
+}
+
+// NN of game/resources.NN.db (two digits), else -1
+int archive_number(const std::string& lower) {
+    const std::string start = "game/resources.";
+    bool archive = lower.size() == start.size() + 5 && lower.rfind(start, 0) == 0 &&
+                   lower.compare(start.size() + 2, 3, ".db") == 0 &&
+                   std::isdigit(static_cast<unsigned char>(lower[start.size()])) &&
+                   std::isdigit(static_cast<unsigned char>(lower[start.size() + 1]));
+    return archive ? (lower[start.size()] - '0') * 10 + (lower[start.size() + 1] - '0') : -1;
 }
 
 std::wstring comparable(const fs::path& folder) {
@@ -141,24 +165,82 @@ Result claim(const fs::path& folder, const fs::path& source, Record& record) {
     return write(folder, record);
 }
 
+bool launcher_path(const std::string& relative) {
+    std::string lower = lowered(relative);
+    for (const char* file : layout::LAUNCHER_FILES) {
+        if (lower == file) {
+            return true;
+        }
+    }
+    for (const char* ending : layout::LAUNCHER_ENDINGS) {
+        if (ends_with(lower, ending)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool game_path(const std::string& relative) {
+    std::string lower = lowered(relative);
+    if (launcher_path(lower) && lower != layout::PROXY) {
+        return false;
+    }
+    for (const char* top : layout::GAME_TOP_FILES) {
+        if (lower == top) {
+            return true;
+        }
+    }
+    for (const char* folder : layout::GAME_FOLDERS) {
+        std::string prefix = std::string("game/") + folder + "/";
+        if (lower.rfind(prefix, 0) == 0) {
+            return true;
+        }
+    }
+    int archive = archive_number(lower);
+    return archive >= 0 && archive <= layout::LAST_ARCHIVE;
+}
+
+namespace {
+
+void add_game_file(const fs::path& source, const fs::path& file, std::vector<file_list::Entry>& entries) {
+    std::error_code error;
+    std::string relative = core::narrow(fs::relative(file, source, error).wstring());
+    std::replace(relative.begin(), relative.end(), '\\', '/');
+    if (error || !file_list::safe_path(relative) || skipped(relative) || !game_path(relative)) {
+        return;
+    }
+    file_list::Entry entry;
+    entry.path = relative;
+    entry.size = files::size_of(file);
+    entry.keep = relative == "launcher.cfg";
+    entries.push_back(entry);
+}
+
+}  // namespace
+
 std::vector<file_list::Entry> walk(const fs::path& source) {
     std::vector<file_list::Entry> entries;
     std::error_code error;
-    for (auto item = fs::recursive_directory_iterator(source, error); !error && item != fs::end(item);
+    for (const char* top : layout::GAME_TOP_FILES) {
+        fs::path file = source / top;
+        if (fs::is_regular_file(file, error)) {
+            add_game_file(source, file, entries);
+        }
+    }
+    // game/ itself: its archives, never its other files or folders
+    for (auto item = fs::directory_iterator(source / L"game", error); !error && item != fs::end(item);
          item.increment(error)) {
-        if (!item->is_regular_file(error)) {
-            continue;
+        if (item->is_regular_file(error)) {
+            add_game_file(source, item->path(), entries);
         }
-        std::string relative = core::narrow(fs::relative(item->path(), source, error).wstring());
-        std::replace(relative.begin(), relative.end(), '\\', '/');
-        if (error || !file_list::safe_path(relative) || skipped(relative)) {
-            continue;
+    }
+    for (const char* folder : layout::GAME_FOLDERS) {
+        for (auto item = fs::recursive_directory_iterator(source / L"game" / folder, error);
+             !error && item != fs::end(item); item.increment(error)) {
+            if (item->is_regular_file(error)) {
+                add_game_file(source, item->path(), entries);
+            }
         }
-        file_list::Entry entry;
-        entry.path = relative;
-        entry.size = files::size_of(item->path());
-        entry.keep = relative == "launcher.cfg";
-        entries.push_back(entry);
     }
     std::sort(entries.begin(), entries.end(),
               [](const file_list::Entry& left, const file_list::Entry& right) { return left.path < right.path; });
@@ -201,6 +283,7 @@ Result remove_files(const fs::path& folder, std::vector<std::string>& kept) {
     for (auto parent = parents.rbegin(); parent != parents.rend(); ++parent) {
         RemoveDirectoryW(parent->c_str());
     }
+    disk::remove_empty_folders(folder);  // also those an older launcher made for files that are not the game's
     lock.release();  // its file goes with it, so the folder itself can go
     std::error_code error;
     for (auto item = fs::recursive_directory_iterator(folder, error); !error && item != fs::end(item);

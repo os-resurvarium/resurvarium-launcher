@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -41,7 +42,9 @@ SOCKET bind_loopback(int type) {
 // A game port as the server answers it: a challenge for a hello, an echo for a ping that returns the cookie.
 class Port {
   public:
-    explicit Port(bool answers = true, bool drops_large = false) : drops_large_(drops_large) {
+    // drops_first: the first copy of every ping is lost on the way, as a burst on a real line can lose them
+    explicit Port(bool answers = true, bool drops_large = false, bool drops_first = false)
+        : drops_large_(drops_large), drops_first_(drops_first) {
         socket_ = bind_loopback(SOCK_DGRAM);
         port_ = bound_port(socket_);
         if (answers) {
@@ -82,7 +85,7 @@ class Port {
                 reply = reach::build(packet);
             } else if (packet.kind == reach::PING && packet.cookie == cookie) {
                 bool large = datagram.size() > reach::HEADER_BYTES;
-                if (large && drops_large_) {
+                if ((large && drops_large_) || (drops_first_ && seen_.insert(packet.sequence).second)) {
                     continue;
                 }
                 reply = datagram;
@@ -98,6 +101,8 @@ class Port {
     SOCKET socket_ = INVALID_SOCKET;
     int port_ = 0;
     bool drops_large_ = false;
+    bool drops_first_ = false;
+    std::set<unsigned> seen_;
     std::atomic<bool> stop_{false};
     std::thread thread_;
 };
@@ -294,6 +299,27 @@ reach::EntryResult measured(const std::string& name, int pongs, double delay) {
     return result;
 }
 
+// One lost copy of a ping is not a blocked port: each ping missing after a moment is sent once more in the same check,
+// and counts as lost only when that copy is lost too. (1.3.0's first candidate showed an entry "NOT usable" at 0 %
+// loss once: both large pings of one port lost, or the sign-in connect, decide alone.)
+void test_a_lost_ping_is_sent_again() {
+    SignIn sign_in;
+    Port lobby(true, false, true);
+    Port match(true, false, true);
+    entries::Policy policy = quick_policy();
+    reach::Report report = reach::check({entry_of("main", sign_in.port(), lobby.port(), {match.port()})}, policy);
+    const reach::EntryResult& result = report.entries[0];
+    expect(result.lobby.pongs == policy.pings && result.lobby.large_pongs == policy.large_pings &&
+               result.match[0].pongs == policy.pings && result.match[0].large_pongs == policy.large_pings,
+           "every ping whose first copy was lost comes back on its second, counted once");
+    expect(reach::usable(result) && reach::loss_percent(result) == 0, "the entry is usable at 0 % loss");
+    Port small_only(true, true, true);
+    reach::Report lost_twice = reach::check({entry_of("main", sign_in.port(), small_only.port(), {match.port()})}, policy);
+    expect(!reach::usable(lost_twice.entries[0]) && lost_twice.entries[0].lobby.large_pongs == 0 &&
+               lost_twice.entries[0].lobby.pongs == policy.pings,
+           "a ping lost on both tries still counts: large pings that never pass make the entry unusable");
+}
+
 void test_choice() {
     entries::Policy policy;
     reach::Report report;
@@ -405,6 +431,7 @@ int main() {
     test_entries();
     test_all_ports_answer();
     test_blocked_cases();
+    test_a_lost_ping_is_sent_again();
     test_choice();
     test_start_choice();
     test_trouble();

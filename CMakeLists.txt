@@ -104,7 +104,7 @@ set(LAUNCHER_LOGIC
     src/app/disk.cpp src/app/file_list.cpp src/app/files.cpp src/app/net.cpp src/app/owned.cpp src/app/prepare.cpp
     src/app/release.cpp src/app/runtime_files.cpp src/app/self_install.cpp src/app/settings.cpp src/app/staging.cpp
     src/app/uninstall.cpp src/app/update.cpp src/app/game.cpp src/app/patches.cpp src/app/entries.cpp
-    src/app/reach.cpp src/app/network.cpp src/app/kept.cpp)
+    src/app/reach.cpp src/app/network.cpp src/app/kept.cpp src/app/relocation.cpp src/app/phase.cpp)
 add_library(launcher_logic STATIC ${LAUNCHER_LOGIC})
 target_link_libraries(launcher_logic PUBLIC resurvarium_core winhttp crypt32 version shell32 ole32 advapi32 ws2_32)
 target_include_directories(launcher_logic PUBLIC ${CMAKE_BINARY_DIR}/generated)
@@ -160,6 +160,15 @@ add_executable(game_stub WIN32 tests/unit/game_stub.cpp)
 add_executable(game_log_test tests/unit/game_log_test.cpp)
 target_link_libraries(game_log_test PRIVATE launcher_logic)
 add_test(NAME game_log COMMAND game_log_test $<TARGET_FILE:game_stub>)
+add_executable(game_files_test tests/unit/game_files_test.cpp)
+target_link_libraries(game_files_test PRIVATE launcher_logic)
+add_test(NAME game_files_only COMMAND game_files_test)
+add_executable(phase_test tests/unit/phase_test.cpp)
+target_link_libraries(phase_test PRIVATE launcher_logic)
+add_test(NAME play_rule COMMAND phase_test)
+add_executable(relocation_test tests/unit/relocation_test.cpp)
+target_link_libraries(relocation_test PRIVATE launcher_logic)
+add_test(NAME game_folder_move COMMAND relocation_test)
 add_executable(reach_test tests/unit/reach_test.cpp)
 target_link_libraries(reach_test PRIVATE launcher_logic)
 add_test(NAME connection_check COMMAND reach_test)
@@ -175,6 +184,9 @@ add_executable(feature_switch_test tests/unit/feature_switch_test.cpp runtime/fe
 add_test(NAME runtime_feature_switch COMMAND feature_switch_test)
 add_executable(build_gate_test tests/unit/build_gate_test.cpp runtime/core/build.cpp)
 add_test(NAME runtime_build_gate COMMAND build_gate_test)
+# run by tests/replica/replica.py (build.bat --replica): the game-folder logic without a window
+add_executable(replica_driver tests/replica/replica_driver.cpp)
+target_link_libraries(replica_driver PRIVATE launcher_logic)
 # run by tests/test_release_roundtrip.py
 add_executable(release_check tests/unit/release_check.cpp)
 target_link_libraries(release_check PRIVATE launcher_logic)

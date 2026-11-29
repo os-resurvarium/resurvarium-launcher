@@ -31,6 +31,15 @@ LOW = dict(name='low', host='play.example.org', login=27015, lobby=27016, match=
 SEQUENCE = 100
 
 
+# the game's, the launcher's own, both (the proxy's name) and neither: release.py and the launcher must agree on each
+CLASSIFIED = (['launcher.cfg', 'uninstall.sus', 'game/resources.00.db', 'game/resources.75.db', 'game/resources.76.db',
+               'game/resources.99.db', 'GAME/Resources.07.DB', 'game/binaries/x64/survarium.exe', 'notes.txt',
+               'game/mods/a.txt', 'game/launcher/a.css', 'game/resources/a/b.png', 'game/binaries/x64/x.bat',
+               'game/binaries/x64/survarium.exe.resurvarium-part', 'my project/x.resurvarium-old', 'resources.00.db',
+               'Game/Binaries/X64/Runtime.cfg'] + release.LAYOUT['LAUNCHER_FILES'] +
+              ['game/resources.01.db' + ending for ending in release.LAYOUT['LAUNCHER_ENDINGS']])
+
+
 def package_line(package):
     """The line release_check prints for a package the launcher would install."""
     return f"package {package['id']} {package['version']} {package['size']} {package['sha256']} {package['url']}"
@@ -48,6 +57,14 @@ class RoundTrip(unittest.TestCase):
 
     def tearDown(self):
         self.folder.cleanup()
+
+    def test_release_py_and_the_launcher_classify_alike(self):
+        """Both read src/app/layout.h; this checks they also apply it alike, path by path."""
+        done = subprocess.run([CHECK, '--classify', *CLASSIFIED], capture_output=True, text=True, timeout=60)
+        launcher = [line.split(' ', 2) for line in done.stdout.splitlines()]
+        self.assertEqual(len(launcher), len(CLASSIFIED))
+        for (game, own, path) in launcher:
+            self.assertEqual((game == '1', own == '1'), (release.game_path(path), release.launcher_path(path)), path)
 
     def signed(self, key=TEST_KEY, sequence=SEQUENCE):
         return release.make_manifest(self.manifest, self.exe, 'https://example.org/l.exe', key, sequence=sequence)

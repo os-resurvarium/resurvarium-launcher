@@ -22,6 +22,20 @@ function releaseRows(update) {
   return rows;
 }
 
+// What the native side found for the place the player chose: the dialog's title and text, and whether it is a
+// question (the move may run) or a refusal.
+export function movePlanText(plan, language) {
+  const values = {to: plan.to, from: plan.from, source: plan.source,
+                  size: formatBytes(plan.refusal === 'space' ? plan.needed_bytes : plan.copy_bytes, language),
+                  free: plan.free_bytes >= 0 ? formatBytes(plan.free_bytes, language) : '?'};
+  if (plan.refusal) {
+    return {question: false, title: translate(language, 'move_refused_title'),
+            text: translate(language, 'move_' + plan.refusal, values)};
+  }
+  return {question: true, title: translate(language, 'move_title'),
+          text: translate(language, plan.linked ? 'move_linked' : 'move_copy', values)};
+}
+
 // The settings' line about the last connection check.
 export function connectionLine(connection, language) {
   const result = (connection || {}).result || {};

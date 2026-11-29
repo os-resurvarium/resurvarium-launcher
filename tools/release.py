@@ -27,8 +27,9 @@ NOT_FOR_RELEASE = b'NOT FOR RELEASE: development build'
 FORMATS = (1, 2)  # 2: the file list may hold "!" and "-" lines
 HEX64 = re.compile(r'[0-9a-f]{64}')
 EXE = 'game/binaries/x64/survarium.exe'
+LAYOUT_H = os.path.join(HERE, '..', 'src', 'app', 'layout.h')
 # what a played install collects
-SKIPPED = ['game_log.txt', 'survarium_logs/*', 'temp/*', '*.bat', '*.vbs', '*.resurvarium-part']
+SKIPPED = ['game_log.txt', 'survarium_logs/*', 'temp/*', '*.bat', '*.vbs']
 # written only when missing: it holds the player's settings
 KEPT = ['launcher.cfg']
 FILE_LINE = re.compile(r'([?!]?)([0-9a-f]{64}) (\d+) (.+)')
@@ -59,13 +60,46 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def read_layout(path=LAYOUT_H):
+    """The lists of src/app/layout.h, the launcher's one definition of the game's files and its own:
+    {name: [str] or str or int}."""
+    with open(path, encoding='utf-8') as file:
+        text = file.read()
+    layout = {name: value for name, value in re.findall(r'constexpr char (\w+)\[\] = "([^"]*)";', text)}
+    layout.update({name: int(value) for name, value in re.findall(r'constexpr int (\w+) = (\d+);', text)})
+    for name, body in re.findall(r'constexpr const char\* (\w+)\[\] = \{([^}]*)\};', text):
+        items = [item.strip() for item in body.split(',') if item.strip()]
+        layout[name] = [item[1:-1] if item.startswith('"') else layout[item] for item in items]
+    return layout
+
+
+LAYOUT = read_layout()
+
+
+def launcher_path(relative):
+    """One of the launcher's own files in its game folder (owned::launcher_path, the same rule)."""
+    lower = relative.lower()
+    return lower in LAYOUT['LAUNCHER_FILES'] or lower.endswith(tuple(LAYOUT['LAUNCHER_ENDINGS']))
+
+
+def game_path(relative):
+    """One of the game's own files by the layout every 0.69d install has (owned::game_path, the same rule)."""
+    lower = relative.lower()
+    if launcher_path(lower) and lower != LAYOUT['PROXY']:
+        return False
+    archive = re.fullmatch(r'game/resources\.(\d\d)\.db', lower)
+    return (lower in LAYOUT['GAME_TOP_FILES'] or any(lower.startswith(f'game/{folder}/') for folder in LAYOUT['GAME_FOLDERS'])
+            or (archive is not None and int(archive[1]) <= LAYOUT['LAST_ARCHIVE']))
+
+
 def game_files(folder, skipped):
+    """The game's own files in a folder: whatever else lies there (notes, tools, other projects) is never listed."""
     found = []
     for root, _, names in os.walk(folder):
         for name in names:
             full = os.path.join(root, name)
             relative = os.path.relpath(full, folder).replace(os.sep, '/')
-            if not any(fnmatch.fnmatch(relative, pattern) for pattern in skipped):
+            if game_path(relative) and not any(fnmatch.fnmatch(relative, pattern) for pattern in skipped):
                 found.append((relative, full))
     return sorted(found)
 

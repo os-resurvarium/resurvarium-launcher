@@ -18,6 +18,7 @@
 #include "network.h"
 #include "owned.h"
 #include "patches.h"
+#include "phase.h"
 #include "play.h"
 #include "prepare.h"
 #include "resources.h"
@@ -36,6 +37,7 @@ struct Found {
     fs::path source;
     fs::path folder;
     bool build_ok = false;
+    bool startable = false;              // the launcher's folder holds the 0.69d exe, the proxy and the original DLL
     bool stuck = false;                  // an earlier game from the launcher's folder still runs
     bool listed = false;                 // compared with a signed file list
     file_list::List list;
@@ -120,6 +122,8 @@ void inspect_folder(const Inputs& inputs, Found& found) {
     // the build that will run: the launcher's folder once complete, else the source it is made from
     fs::path build = found.pending.claimed && found.pending.files == 0 ? found.folder : found.source;
     found.build_ok = game::has_game(build) && game::build_ok(build, expected);
+    bool folder_build = build == found.folder ? found.build_ok : game::build_ok(found.folder, expected);
+    found.startable = found.pending.claimed && runtime_files::in_place(found.folder) && folder_build;
     found.stuck = !game::running(found.folder).empty();
 }
 
@@ -195,9 +199,9 @@ void work_on_folder(const Inputs& inputs, Found* found) {
             found->index = std::make_shared<archive::Index>();
             found->index->build(art);
         }
-        bool complete = found->pending.claimed && found->pending.files == 0 && found->pending.removals == 0;
-        // not while an old game runs: the self-test would start a second copy beside it
-        if (complete && found->build_ok && !found->stuck && found->problem.empty()) {
+        // also on a folder with work left: Play stays open on it (phase.h), so its runtime is proven too; not while an
+        // old game runs: the self-test would start a second copy beside it
+        if (found->startable && found->build_ok && !found->stuck && found->problem.empty()) {
             prepare_start(inputs, *found);
         }
     }
@@ -233,25 +237,23 @@ void work(const Inputs& inputs) {
     deliver(inputs.window, WM_APP_CHECKED, found);
 }
 
-std::string phase_of(const Found& found) {
-    if (app.game) {
-        return "running";
-    }
-    bool claimed = found.pending.claimed;
-    if (found.folder.empty() || (!game::has_game(found.source) && !claimed)) {
-        return "no_game";
-    }
-    if (!found.build_ok) {
-        return "wrong_build";
-    }
-    if (found.stuck) {
-        return "stuck";
-    }
-    if (!claimed) {
-        return "setup";
-    }
+phase::Facts facts_of(const Found& found) {
     const update::Pending& pending = found.pending;
-    return pending.files > 0 || pending.removals > 0 || pending.record_stale ? "update" : "ready";
+    phase::Facts facts;
+    facts.game_running = app.game != nullptr;
+    facts.folder_known = !found.folder.empty();
+    facts.source_has_game = game::has_game(found.source);
+    facts.busy = found.problem == "busy";
+    facts.claimed = pending.claimed;
+    facts.build_ok = found.build_ok;
+    facts.stuck = found.stuck;
+    facts.work_pending = pending.files > 0 || pending.removals > 0 || pending.record_stale;
+    facts.startable = found.startable;
+    return facts;
+}
+
+std::string pending_state(const update::Pending& pending) {
+    return std::to_string(pending.files) + " " + std::to_string(pending.removals) + " " + pending.first;
 }
 
 // The measurement becomes the launcher's: the entry the next start goes through, the log's line and its table.
@@ -309,7 +311,13 @@ std::string fetch_server(const std::string& site, const std::string& language) {
 }
 
 void start(bool install_mods) {
-    if (!app.job.empty() || app.checking.exchange(true)) {
+    if (!app.job.empty()) {
+        return;  // a job ends with a check of its own
+    }
+    if (app.checking.exchange(true)) {
+        // one check at a time: what changed meanwhile (a setting) is checked right after this one
+        app.check_queued = true;
+        app.check_queued_mods = app.check_queued_mods || install_mods;
         return;
     }
     app.installing_mods = install_mods;
@@ -346,6 +354,10 @@ void start(bool install_mods) {
 void apply(Found* found) {
     std::unique_ptr<Found> owner(found);
     app.checking = false;
+    bool again = app.check_queued;
+    bool again_mods = app.check_queued_mods;
+    app.check_queued = false;
+    app.check_queued_mods = false;
     app.source = found->source;
     app.folder = found->folder;
     app.build_ok = found->build_ok;
@@ -353,6 +365,8 @@ void apply(Found* found) {
     app.list = found->list;
     if (!found->problem.empty()) {
         app.problem = found->problem;  // a job's failure stays shown until the next job or start
+    } else if (app.problem == "busy") {
+        app.problem.clear();  // the other launcher is done with the folder
     }
     app.verified = found->listed ? "full" : "partial";
     bool own_release = found->release.valid && !found->release.kept;  // the server's, verified now
@@ -386,23 +400,30 @@ void apply(Found* found) {
         app.settings.checked = found->config.checked;
         settings::save(app.settings);
     }
-    app.phase = phase_of(*found);
+    // what changed since the last look is repaired at once (a broken link, a Steam update, a new release), once per
+    // launcher start for the same work and never after a failure the page shows; a first setup waits for the player,
+    // and so does a folder Steam moved away from (rebuild or keep: the player's choice)
     bool asked = app.start_job_after_check;
     app.start_job_after_check = false;
+    phase::Facts facts = facts_of(*found);
+    facts.may_repair = asked || (app.problem.empty() && !found->pending.source_moved);
+    app.phase = phase::of(facts);
+    if (app.phase == "update" && !asked && !app.repairs.allow(pending_state(found->pending))) {
+        facts.may_repair = false;
+        app.phase = phase::of(facts);
+    }
     ui::send_state();
     ui::send_server();
     account::refresh_profile();
-    // what changed since the last look is repaired at once (a broken link, a Steam update, a new release); a first
-    // setup waits for the player, and so does a folder Steam moved away from (rebuild or keep: the player's choice)
-    bool moved_away = app.pending.source_moved;
-    bool repair = app.phase == "update" && app.problem.empty() && !moved_away;
-    if ((asked && app.phase == "setup") || ((asked || repair) && app.phase == "update")) {
+    if ((asked && app.phase == "setup") || (facts.may_repair && app.phase == "update")) {
         jobs::start(app.phase);
     } else if (app.play_after_check) {
         app.play_after_check = false;
         if (app.phase == "ready") {
             play::launch();
         }
+    } else if (again) {
+        start(again_mods);  // a job started above ends with a check anyway
     }
 }
 

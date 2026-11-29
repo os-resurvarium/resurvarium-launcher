@@ -10,13 +10,14 @@
 #include "archive.h"
 #include "entries.h"
 #include "file_list.h"
+#include "phase.h"
 #include "reach.h"
 #include "release.h"
 #include "runtime_files.h"
 #include "settings.h"
 #include "update.h"
 
-// phase: checking no_game wrong_build setup update working ready running stuck (ui/app/page/phases.js)
+// phase: checking no_game busy wrong_build setup update working ready running stuck (ui/app/page/phases.js)
 struct App {
     HINSTANCE instance = nullptr;
     HWND window = nullptr;
@@ -31,6 +32,7 @@ struct App {
     std::string problem;             // a code the page explains
     int problem_count = 0;           // how many game files it is about
     std::string problem_subject;     // the first of them
+    std::string problem_reason;      // why a write failed, in a word (disk.h write_reason)
     // What the last check compared: "full" = every game file against a signed file list; "partial" = only the game
     // program and the launcher's own files, with the reason no list was used: offline refused no_list list_failed
     std::string verified = "partial";
@@ -39,9 +41,13 @@ struct App {
     std::atomic<bool> checking{false};
 
     std::string job;                 // setup update repair move; empty: none runs
+    std::filesystem::path planned_move;  // the place the page was asked about: a confirmed move goes there, nowhere else
     std::atomic<bool> cancel{false};
     bool start_job_after_check = false;  // Set up / Update pressed: the next check's result starts the job
     bool play_after_check = false;       // Play pressed: a quick check (and a repair if needed) first, then the game
+    bool check_queued = false;           // a check asked for while one ran (a setting changed): it runs right after
+    bool check_queued_mods = false;      // ... and installs the mods
+    phase::Repairs repairs;              // the work an automatic repair started for, this launcher start
 
     bool runtime_ready = false;
     bool patched = false;

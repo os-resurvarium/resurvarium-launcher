@@ -194,8 +194,9 @@ Result check_space(const Request& request, const std::vector<Work>& works) {
     return Result::success();
 }
 
+// A part kept from a stopped copy; one with a second name is a link (made while the file was linked) and never a copy.
 bool reusable(const fs::path& part, const file_list::Entry& entry) {
-    if (files::size_of(part) != entry.size) {
+    if (files::size_of(part) != entry.size || disk::link_count(part) > 1) {
         return false;
     }
     return entry.sha256.empty() || files::hash_file(part, [](long long) { return true; }) == entry.sha256;
@@ -331,6 +332,114 @@ std::vector<file_list::Entry> needed_files(const Request& request, const file_li
     return needed;
 }
 
+// The record's files that are neither the game's (in the wanted list) nor the launcher's own (runtime.cfg, ...): an
+// older launcher took in whatever lay beside the game. They are named here; what happens to each is spare()'s decision.
+std::vector<std::string> not_the_games(const owned::Record& record, const file_list::List& wanted) {
+    std::set<std::string> wanted_paths;
+    for (const file_list::Entry& entry : wanted.entries) {
+        wanted_paths.insert(folded(entry.path));
+    }
+    std::vector<std::string> paths;
+    for (const std::string& file : record.files) {
+        if (!wanted_paths.count(folded(file)) && !owned::launcher_path(file)) {
+            paths.push_back(file);
+        }
+    }
+    return paths;
+}
+
+// Unfinished parts no record names, of files that are not the game's: an older launcher whose setup failed before it
+// wrote its record left them (1.2.1 when a link could not be made). Each is the launcher's own file by its name.
+std::vector<std::string> stray_parts(const fs::path& folder, const file_list::List& wanted, const owned::Record& record) {
+    std::set<std::string> known;
+    for (const file_list::Entry& entry : wanted.entries) {
+        known.insert(folded(entry.path));
+    }
+    for (const std::string& file : record.files) {
+        known.insert(folded(file));
+    }
+    const std::wstring part = staging::PART;
+    std::vector<std::string> paths;
+    std::error_code error;
+    for (auto item = fs::recursive_directory_iterator(folder, error); !error && item != fs::end(item);
+         item.increment(error)) {
+        std::wstring name = item->path().filename().wstring();
+        if (!item->is_regular_file(error) || name.size() <= part.size() ||
+            name.compare(name.size() - part.size(), part.size(), part) != 0) {
+            continue;
+        }
+        std::string relative = core::narrow(fs::relative(item->path(), folder, error).wstring());
+        relative.resize(relative.size() - core::narrow(part).size());
+        std::replace(relative.begin(), relative.end(), '\\', '/');
+        if (!error && file_list::safe_path(relative) && !known.count(folded(relative))) {
+            paths.push_back(relative);
+        }
+    }
+    return paths;
+}
+
+// True when deleting `file` loses nothing: the source still holds it, as this very file under its own name (a hard
+// link with a second name: the link count is checked, never assumed) or as a copy with the same bytes.
+bool spare(const fs::path& file, const fs::path& original, files::Hashes& hashes) {
+    long long size = files::size_of(original);
+    if (size < 0) {
+        return false;  // the source no longer has it: this may be the only one
+    }
+    if (disk::same_file(file, original)) {
+        return disk::link_count(file) > 1;
+    }
+    if (files::size_of(file) != size) {
+        return false;  // changed since
+    }
+    auto read_all = [](long long) { return true; };
+    std::string here = hashes.of(file, read_all);
+    return !here.empty() && here == hashes.of(original, read_all);
+}
+
+// Takes what is not the game's out of the game folder: each file and each unfinished part that the source still
+// holds goes; anything else stays where it is, no longer counted as the launcher's. One at a time and outside the
+// swap: a file another program holds open must not block the game's own update.
+void take_out(const Request& request, owned::Record& record, const std::vector<std::string>& paths,
+              files::Hashes& hashes, const Report& report, Summary& summary) {
+    std::set<fs::path> parents;
+    std::string first_left;
+    long long seen = 0;
+    for (const std::string& path : paths) {
+        report("swapping", ++seen, static_cast<long long>(paths.size()));  // counted in files, like the swap
+        fs::path original = in(request.source, path);
+        bool all_gone = true;
+        for (const fs::path& file : {in(request.folder, path), staging::part_of(in(request.folder, path))}) {
+            if (files::size_of(file) < 0) {
+                continue;
+            }
+            bool removed = spare(file, original, hashes) && disk::remove(file);
+            all_gone = all_gone && removed;
+        }
+        summary.taken_out += all_gone ? 1 : 0;
+        summary.left += all_gone ? 0 : 1;
+        if (!all_gone && first_left.empty()) {
+            first_left = path;
+        }
+        record.files.erase(path);
+        for (fs::path parent = in(request.folder, path).parent_path(); parent != request.folder && parent.has_parent_path();
+             parent = parent.parent_path()) {
+            parents.insert(parent);
+        }
+    }
+    // deepest folders first; one that still holds anything stays
+    for (auto parent = parents.rbegin(); parent != parents.rend(); ++parent) {
+        RemoveDirectoryW(parent->c_str());
+    }
+    summary.note += (summary.note.empty() ? "" : "; ") + std::to_string(summary.taken_out) +
+                    " files that are not the game's were taken out of the game folder (the folder it is built from " +
+                    "still has each of them)";
+    if (summary.left) {
+        summary.note += "; " + std::to_string(summary.left) + " such files were left there, the first " + first_left +
+                        " (changed, in use, or no longer in the folder the game folder is built from): they are " +
+                        "no longer counted as the launcher's";
+    }
+}
+
 // After Steam moved the game the folder's links keep the old data: what a rebuild beside the new folder frees.
 void detect_move(const Request& request, const owned::Record& record, Pending& pending) {
     std::error_code error;
@@ -378,7 +487,8 @@ Result inspect(const Request& request, files::Hashes& hashes, const Report& repo
         if (cancel) {
             return Result::stopped();
         }
-        pending.removals = static_cast<int>(removals(request.folder, wanted).size());
+        // files of an older launcher's doing that are not the game's count as removals: the next run takes them out
+        pending.removals = static_cast<int>(removals(request.folder, wanted).size() + not_the_games(record, wanted).size());
     } else {
         for (const file_list::Entry& entry : wanted.entries) {
             if (entry.kind != file_list::Kind::removed) {
@@ -387,6 +497,7 @@ Result inspect(const Request& request, files::Hashes& hashes, const Report& repo
         }
     }
     pending.files = static_cast<int>(needed.size());
+    pending.first = needed.empty() ? "" : needed.front().path;
     for (const file_list::Entry& entry : needed) {
         bool from_source = files::size_of(in(request.source, entry.path)) == entry.size ||
                            extra_of.count(folded(entry.path)) || entry.kind == file_list::Kind::ours;
@@ -426,6 +537,18 @@ Result run(const Request& request, files::Hashes& hashes, const staging::Fetch& 
     }
     std::map<std::string, const Extra*> extra_of;
     file_list::List wanted = wanted_files(request, extra_of);
+    std::vector<std::string> foreign = not_the_games(record, wanted);
+    for (const std::string& path : stray_parts(request.folder, wanted, record)) {
+        foreign.push_back(path);
+    }
+    if (!foreign.empty()) {
+        take_out(request, record, foreign, hashes, report, summary);
+        Result recorded = owned::write(request.folder, record);  // before anything else: a crash never repeats a removal
+        if (!recorded.ok) {
+            return recorded;
+        }
+        disk::remove_empty_folders(request.folder);  // and the folders an older launcher made for them
+    }
     bool links = request.allow_links && disk::can_link(request.source, request.folder);
     std::vector<file_list::Entry> needed =
         needed_files(request, wanted, extra_of, links, same_source || links, hashes, report, cancel);

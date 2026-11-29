@@ -63,6 +63,32 @@ class Files(unittest.TestCase):
         with open(os.path.join(self.out, list_sha), encoding='utf-8', newline='') as file:
             self.assertEqual(file.read(), text)
 
+    def test_only_the_games_own_files_are_listed(self):
+        """The cases of the launcher's own test (tests/unit/game_files_test.cpp): both sides keep one rule."""
+        for path in ('launcher.cfg', 'survarium_install_script.vdf', 'uninstall.sus', 'game/resources.00.db',
+                     'game/resources.75.db', 'GAME/Resources.07.DB', 'game/binaries/x64/survarium.exe',
+                     'game/binaries/x64/BattlEye/EULA.txt', 'game/launcher/public/a.css',
+                     'game/resources/sources/splash_screens/logo.png'):
+            self.assertTrue(release.game_path(path), path)
+        for path in ('notes.txt', 'backup.zip', 'my project/src/main.cpp', 'gameplay/drops.options', 'projects/a',
+                     'player_input_stats/x', 'game/my save.txt', 'game/mods/readme.txt', 'game/resources.7.db',
+                     'game/resources.100.db', 'game/resources.aa.db', 'game/resources.00.db.bak', 'launcher.cfg.bak',
+                     'game/binariesx/a', 'resources.00.db', 'game/resources.76.db', 'game/resources.99.db'):
+            self.assertFalse(release.game_path(path), path)
+        # the launcher's own files are never listed as the game's; the proxy carries the game DLL's own name
+        for path in release.LAYOUT['LAUNCHER_FILES']:
+            self.assertTrue(release.launcher_path(path), path)
+            self.assertEqual(release.game_path(path), path == release.LAYOUT['PROXY'], path)
+        write(os.path.join(self.game, 'my project', 'main.cpp'), b'not the game')
+        write(os.path.join(self.game, 'notes.txt'), b'private')
+        write(os.path.join(self.game, 'game', 'binaries', 'x64', 'runtime.cfg'), b'the launcher folder file')
+        write(os.path.join(self.game, 'game', 'resources.80.db'), b'not a shipped archive')
+        text = release.make_files(self.game, BASE, self.out)
+        self.assertNotIn('my project', text)
+        self.assertNotIn('notes.txt', text)
+        self.assertNotIn('runtime.cfg', text)
+        self.assertNotIn('resources.80.db', text)
+
     def test_signed_release_names_the_list_and_its_exe(self):
         release.make_files(self.game, BASE, self.out)
         files = os.path.join(self.out, 'game_files.txt')

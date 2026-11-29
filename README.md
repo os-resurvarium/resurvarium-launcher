@@ -23,6 +23,8 @@ build.bat              build everything into build\ and run the tests
 build.bat --no-tests   build only
 build.bat --analyze    the same with MSVC's static analysis (warnings are errors), into build-analyze\
 build.bat --fuzz [s]   the parsers' fuzz targets (libFuzzer), each run for s seconds (default 60)
+build.bat --replica G  launchers 1.2.1 and this tree over a player's folder rebuilt from the Survarium folder G
+                       (only read: its files get a second name on the same drive) with foreign files around the game
 ```
 
 `build.bat` fetches the WebView2 SDK on the first run and checks its SHA-256. In any shell set up for MSVC x64:

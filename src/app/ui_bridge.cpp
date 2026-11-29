@@ -83,6 +83,8 @@ void pick_source() {
 }
 
 // An empty folder is used as it is, else a Survarium folder inside it.
+void propose_move(const relocation::Plan& plan);
+
 void pick_place() {
     fs::path chosen = choose_folder(L"Where should the launcher keep its game folder?");
     if (chosen.empty()) {
@@ -90,14 +92,25 @@ void pick_place() {
     }
     std::error_code error;
     bool empty = fs::is_empty(chosen, error) && !error;
-    fs::path target = empty ? chosen : chosen / L"Survarium";
+    fs::path target = relocation::target_of(chosen, empty);
     if (!app.pending.claimed) {
         app.settings.install_path = core::narrow(target.wstring());  // nothing set up yet
         settings::save(app.settings);
         check::start();
         return;
     }
-    jobs::move_to(target);
+    propose_move(jobs::plan_move(chosen));
+}
+
+// A game folder exists: nothing moves before the page has said what the move does and the player has agreed.
+void propose_move(const relocation::Plan& plan) {
+    ui::post("{\"type\":\"move_plan\",\"to\":" + json::quote(core::narrow(plan.target.wstring())) +
+             ",\"from\":" + json::quote(core::narrow(app.folder.wstring())) +
+             ",\"source\":" + json::quote(core::narrow(app.source.wstring())) +
+             ",\"refusal\":" + json::quote(plan.refusal) + ",\"linked\":" + (plan.linked ? "true" : "false") +
+             ",\"copy_bytes\":" + std::to_string(plan.copy_bytes) +
+             ",\"needed_bytes\":" + std::to_string(plan.needed_bytes) +
+             ",\"free_bytes\":" + std::to_string(plan.free_bytes) + "}");
 }
 
 void save_settings(const std::string& message) {
@@ -163,10 +176,15 @@ void on_message(const std::string& message) {
         pick_source();
     } else if (command == "pick_place" && idle) {
         pick_place();
+    } else if (command == "move_cancel") {
+        app.planned_move.clear();  // the player said no: a later confirm (from anything) has no place to go
+    } else if (command == "move_confirm" && idle) {
+        jobs::confirm_move();
     } else if (command == "prepare" && (app.phase == "setup" || app.phase == "update")) {
         prepare_folder();
     } else if (command == "rebuild" && idle && !app.source.empty()) {
-        jobs::move_to(owned::default_folder(app.source));  // beside Steam's new folder links work again
+        // beside the folder it is built from links work again: asked like any move
+        propose_move(jobs::plan_move_to(owned::default_folder(app.source)));
     } else if (command == "repair" && idle && app.pending.claimed) {
         jobs::start("repair");
     } else if (command == "cancel") {
@@ -350,12 +368,12 @@ void send_state() {
 }
 
 void send_server() {
-    post("{\"type\":\"server\",\"data\":" + (app.server.empty() ? std::string("null") : app.server) + "}");
+    post(json::text_message("server", "data", app.server));
 }
 
 void send_account() {
     std::string email = app.settings.token.empty() ? "" : app.settings.email;
-    std::string profile = app.profile.empty() ? std::string("null") : app.profile;
+    std::string profile = app.profile.empty() ? std::string("null") : json::quote(app.profile);  // text: the page parses it
     post("{\"type\":\"account\",\"email\":" + json::quote(email) + ",\"profile\":" + profile +
          ",\"error\":" + json::quote(app.account_error) + ",\"busy\":" + (app.signing_in ? "true" : "false") + "}");
 }

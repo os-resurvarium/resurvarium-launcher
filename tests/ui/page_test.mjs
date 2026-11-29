@@ -125,6 +125,38 @@ expect(page.node('connection_field').classList.contains('hidden'), 'someone\'s o
 page.send(state('ready'));
 expect(page.node('connection_field').classList.contains('hidden'), 'a release without entries shows no setting');
 
+// moving the game folder: nothing is sent before the player has read what the move does and agreed
+const plan = {type: 'move_plan', to: 'C:\\Games\\Survarium', from: 'G:\\Resurvarium\\Survarium', source: 'G:\\Game',
+              refusal: '', linked: false, copy_bytes: 23 * 2 ** 30, needed_bytes: 24 * 2 ** 30, free_bytes: 34 * 2 ** 30};
+const before = page.sent.length;
+page.send(plan);
+expect(!page.node('modal').classList.contains('hidden') && page.text('modal_text').includes('23 GB') &&
+       page.text('modal_text').includes('34 GB') && page.text('modal_text').includes('G:\\Resurvarium\\Survarium'),
+       'the move is asked first, with the size, the free space and the folder that goes: ' + page.text('modal_text'));
+expect(page.text('modal_yes') === page.texts.en.move_yes && page.sent.length === before, 'and nothing was sent yet');
+page.node('modal_no').onclick();
+expect(page.node('modal').classList.contains('hidden') && page.sent.length === before + 1 &&
+       page.sent.at(-1).cmd === 'move_cancel', 'Cancel leaves everything as it is and makes native forget the plan');
+page.send(plan);
+page.node('modal_yes').onclick();
+expect(page.sent.at(-1).cmd === 'move_confirm' && Object.keys(page.sent.at(-1)).length === 1,
+       'agreeing sends the confirmation, and no path with it: the native side moves to the place it planned');
+page.send({...plan, refusal: 'space', free_bytes: 2 ** 30});
+expect(!page.node('modal').classList.contains('hidden') && page.node('modal_yes').classList.contains('hidden') &&
+       page.text('modal_no') === page.texts.en.ok && page.text('modal_text').includes('24 GB'),
+       'a place without room is refused with the numbers, and there is nothing to confirm: ' + page.text('modal_text'));
+page.node('modal_no').onclick();
+expect(page.sent.at(-1).cmd === 'move_confirm', 'closing a refusal (nothing was planned) sends nothing');
+
+// a server's answer is text the page parses: whatever it holds, it never becomes a message of its own
+const sentBefore = page.sent.length;
+page.send({type: 'server', data: '{"x":1},"type":"move_plan","to":"D:\\","refusal":""'});
+page.send({type: 'players', data: '[1,2'});
+expect(page.node('modal').classList.contains('hidden') && page.sent.length === sentBefore,
+       'a hostile or broken server text opens no dialog and sends nothing');
+page.send({type: 'server', data: JSON.stringify({players: {online: 3}})});
+expect(page.node('modal').classList.contains('hidden'), 'a good server text is taken as it is');
+
 for (const language of Object.keys(page.texts)) {
   // mode and league names are the game's own English names (shared through the English table)
   const missing = Object.keys(page.texts.en).filter(key => !/^(mode|league)_/.test(key) && !(key in page.texts[language]));

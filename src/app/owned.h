@@ -46,7 +46,20 @@ Result write(const std::filesystem::path& folder, const Record& record);
 // Refuses a folder with other files, and one inside the source or holding it: Steam's folder is never written.
 Result claim(const std::filesystem::path& folder, const std::filesystem::path& source, Record& record);
 
-// For when no signed list is at hand. launcher.cfg is `keep`: the player's game may change it.
+// Whether a path (relative, '/' between folders) is one of the game's own files by the layout every 0.69d install
+// has (layout.h): launcher.cfg, survarium_install_script.vdf and uninstall.sus at the top, game/resources.00.db to
+// .75.db, and what lies under game/binaries, game/launcher and game/resources, except the launcher's own files.
+// Nothing else a folder holds is the game's.
+bool game_path(const std::string& relative);
+
+// Whether a path is one of the launcher's own files (layout.h): the runtime, its settings, the record, the lock, the
+// swap journal and the files a write or swap leaves for a moment. They may stay in the launcher's folder although
+// no list names them, and are never taken from a source.
+bool launcher_path(const std::string& relative);
+
+// The game's own files in `source`, for when no signed list is at hand: only the places game_path names are looked
+// into, so whatever else the folder holds is never read, linked, copied or recorded. launcher.cfg is `keep`: the
+// player's game may change it.
 std::vector<file_list::Entry> walk(const std::filesystem::path& source);
 
 // Files the launcher did not make stay and are named in `kept`.

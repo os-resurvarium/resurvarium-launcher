@@ -28,7 +28,10 @@ HANDLE start_logged(const std::filesystem::path& exe, const std::string& server,
 std::string with_login(const std::string& user_cfg_text, const std::string& email);
 // Rewrites %LOCALAPPDATA%\Survarium-Steam\user.cfg with with_login; a missing file stays missing. A note for the log.
 std::string remember_login(const std::string& email);
-// Zips the game's logs and fresh crash reports for support; the newest 5 zips are kept.
+// user.cfg's text for a support zip: without the lines that name the player or let someone sign in as him (the
+// remembered login account_*, the Steam account sn_account_* and the Steam ticket app_ticket*).
+std::string for_support(const std::string& user_cfg_text);
+// Zips the game's logs and fresh crash reports for support (user.cfg through for_support); the newest 5 are kept.
 std::filesystem::path save_logs(const std::filesystem::path& game_log, const std::filesystem::path& logs_folder);
 
 }  // namespace game

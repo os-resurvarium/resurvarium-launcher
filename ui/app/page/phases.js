@@ -6,10 +6,10 @@ import {translate} from './i18n.js';
 const CANCELLABLE_STAGES = ['checking', 'linking', 'copying', 'download'];
 // Stages counted in files; the rest count bytes.
 const COUNTED_STAGES = ['linking', 'swapping'];
-const PLAY_LABELS = {checking: 'wait', no_game: 'find', wrong_build: 'unsupported', ready: 'play', starting: 'starting',
+const PLAY_LABELS = {checking: 'wait', busy: 'wait', no_game: 'find', wrong_build: 'unsupported', ready: 'play', starting: 'starting',
                      running: 'in_game', stuck: 'close_game', setup: 'set_up', update: 'update'};
 const PLAY_COMMANDS = {no_game: 'pick_folder', ready: 'play', setup: 'prepare', update: 'prepare', working: 'cancel'};
-const BLOCKED_PHASES = ['checking', 'wrong_build', 'starting', 'running'];
+const BLOCKED_PHASES = ['checking', 'busy', 'wrong_build', 'starting', 'running'];
 // phases whose failure (state.problem) replaces the detail line until the next try
 const PROBLEM_PHASES = ['setup', 'update', 'ready', 'stuck'];
 const SWEEPING_PHASES = ['checking', 'starting', 'working'];  // busy without a known share: the bar sweeps
@@ -50,6 +50,7 @@ function statusKeys(state) {
     case 'starting': return ['running', 'starting_detail'];
     case 'running': return ['running', ''];
     case 'stuck': return ['stuck', 'stuck_detail'];
+    case 'busy': return ['busy_title', 'problem_busy'];
     case 'setup': return ['setup_title', setup.linked ? 'setup_linked' : 'setup_copy'];
     case 'update': return ['files_update', setup.download_bytes ? 'files_detail' : 'files_detail_local'];
     case 'working': return ['stage_working', ''];
@@ -69,7 +70,8 @@ export function statusLines(state, language) {
   const warn = Boolean(state.problem) && PROBLEM_PHASES.includes(state.phase);
   if (warn) {
     const about = state.problem_info || {};
-    const values = {size, free, n: about.count, file: about.file, folder: (state.game || {}).source};
+    const why = translate(language, 'write_' + (about.reason || 'other'));
+    const values = {size, free, n: about.count, file: about.file || '?', why, folder: (state.game || {}).source};
     return {title, detail: translate(language, 'problem_' + state.problem, values), warn};
   }
   const detail = detailKey ? translate(language, detailKey, {n: setup.files + setup.removals, size, free}) : '';

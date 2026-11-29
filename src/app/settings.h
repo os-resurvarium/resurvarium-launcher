@@ -13,6 +13,10 @@ struct Settings {
     std::string game_path;     // empty: look in Steam's libraries
     std::string install_path;  // empty: beside the source
     long long installed_release = 0;
+    // A move of the game folder that has not ended (jobs.cpp): the folder being built, and the old one still to
+    // remove. A launcher start that finds one finishes the cleanup, so one complete game folder remains.
+    std::string move_to;
+    std::string move_from;
     std::string voice = "auto";  // auto: the language the original launcher stored
     bool hide = true;
     bool visual_patch = false;

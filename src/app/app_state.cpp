@@ -97,7 +97,7 @@ std::string state_json() {
                            flag(app.checked_online && !app.release.kept) + ",\"checked\":" +
                            std::to_string(app.settings.checked) + "}";
     std::string about = "{\"count\":" + std::to_string(app.problem_count) + ",\"file\":" +
-                        json::quote(app.problem_subject) + "}";
+                        json::quote(app.problem_subject) + ",\"reason\":" + json::quote(app.problem_reason) + "}";
     std::string update = "{\"checked_online\":" + std::string(flag(app.checked_online)) +
                          ",\"signed\":" + flag(app.release.valid) + ",\"launcher\":" + launcher +
                          ",\"mods\":" + mods + ",\"error\":" + json::quote(app.update_error) + "}";

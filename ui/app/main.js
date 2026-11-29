@@ -9,7 +9,7 @@ import {isLanguage, t} from './page/i18n.js';
 import {nextProgress, stageChanged, startsNewRun} from './page/phases.js';
 import {labelWalletIcons} from './page/player_card.js';
 import {renderServer} from './page/server_view.js';
-import {closeSettings, renderSettings, renderVoiceOptions, saveSettings, wireSettings} from './page/settings.js';
+import {closeSettings, renderSettings, renderVoiceOptions, saveSettings, showMovePlan, wireSettings} from './page/settings.js';
 import {page} from './page/store.js';
 import {renderPlayers, wireTabs} from './page/tabs.js';
 
@@ -64,19 +64,33 @@ function takeProgress(message) {
   }
 }
 
+// A server's answer arrives as text: whatever it holds, it is a value here, never a message of its own.
+function parsed(text) {
+  if (typeof text !== 'string') {
+    return null;
+  }
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === 'object' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 const HANDLERS = {
   state: takeState,
   progress: takeProgress,
+  move_plan: showMovePlan,
   server: message => {
-    page.server = message.data;
+    page.server = parsed(message.data);
     renderServer();
   },
   account: message => {
-    page.account = message;
+    page.account = {...message, profile: parsed(message.profile)};
     renderAccount();
   },
   players: message => {
-    page.players = message.data;
+    page.players = parsed(message.data);
     renderPlayers();
   },
 };

@@ -2,16 +2,16 @@
 
 #include <cstdio>
 #include <fstream>
+#include <vector>
 
 #include "../core.h"
+#include "layout.h"
 
 namespace fs = std::filesystem;
 
 namespace disk {
 
 namespace {
-
-constexpr wchar_t COPY_SUFFIX[] = L".resurvarium-copy";
 
 std::wstring volume_of(const fs::path& path) {
     wchar_t volume[MAX_PATH] = {};
@@ -37,6 +37,27 @@ DWORD CALLBACK copy_progress(LARGE_INTEGER, LARGE_INTEGER transferred, LARGE_INT
 }
 
 }  // namespace
+
+std::string write_reason(DWORD code) {
+    switch (code) {
+        case ERROR_SHARING_VIOLATION:
+        case ERROR_LOCK_VIOLATION:
+        case ERROR_USER_MAPPED_FILE:
+            return "in_use";
+        case ERROR_ACCESS_DENIED:
+        case ERROR_WRITE_PROTECT:
+            return "denied";
+        case ERROR_FILENAME_EXCED_RANGE:
+        case ERROR_PATH_NOT_FOUND:
+        case ERROR_BAD_PATHNAME:
+            return "too_long";
+        case ERROR_DISK_FULL:
+        case ERROR_HANDLE_DISK_FULL:
+            return "full";
+        default:
+            return "other";
+    }
+}
 
 std::string windows_error(DWORD code) {
     wchar_t* text = nullptr;
@@ -77,11 +98,14 @@ Result place(const fs::path& source, const fs::path& target, bool allow_link,
     bool copy_instead = !allow_link || link_error == ERROR_NOT_SAME_DEVICE || link_error == ERROR_INVALID_FUNCTION ||
                         link_error == ERROR_TOO_MANY_LINKS || link_error == ERROR_NOT_SUPPORTED;
     if (!copy_instead) {
-        return Result::failure("write", "cannot link " + core::narrow(target.wstring()) + " to " +
-                                            core::narrow(source.wstring()) + ": " + windows_error(link_error));
+        Result failed = Result::failure("write", "cannot link " + core::narrow(target.wstring()) + " to " +
+                                                     core::narrow(source.wstring()) + ": " + windows_error(link_error));
+        failed.subject = core::narrow(source.filename().wstring());
+        failed.reason = write_reason(link_error);
+        return failed;
     }
     fs::path copy = target;
-    copy += COPY_SUFFIX;
+    copy += layout::COPY;
     disk::remove(copy);
     CopyState state{&on_bytes};
     if (!CopyFileExW(source.c_str(), copy.c_str(), copy_progress, &state, nullptr, COPY_FILE_FAIL_IF_EXISTS)) {
@@ -139,7 +163,7 @@ bool rename(const fs::path& from, const fs::path& to) {
 
 Result write_whole(const fs::path& file, const std::string& bytes) {
     fs::path temporary = file;
-    temporary += L".resurvarium-new";
+    temporary += layout::NEW;
     std::error_code error;
     fs::create_directories(file.parent_path(), error);
     disk::remove(temporary);  // a leftover is never opened for writing: it could be a link
@@ -215,6 +239,21 @@ unsigned link_count(const fs::path& file) {
     unsigned count = GetFileInformationByHandle(handle, &information) ? information.nNumberOfLinks : 0;
     CloseHandle(handle);
     return count;
+}
+
+void remove_empty_folders(const fs::path& folder) {
+    std::vector<fs::path> folders;
+    std::error_code error;
+    for (auto item = fs::recursive_directory_iterator(folder, error); !error && item != fs::end(item);
+         item.increment(error)) {
+        if (item->is_directory(error) && !item->is_symlink(error)) {
+            folders.push_back(item->path());
+        }
+    }
+    // a folder is listed before what it holds
+    for (auto inner = folders.rbegin(); inner != folders.rend(); ++inner) {
+        RemoveDirectoryW(inner->c_str());
+    }
 }
 
 }  // namespace disk

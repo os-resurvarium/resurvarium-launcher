@@ -10,6 +10,7 @@ struct Result {
     std::string detail;
     int count = 0;        // how many things the problem is about (game files), for the page
     std::string subject;  // the first of them
+    std::string reason;   // why a write failed, in a word the page explains (disk.h write_reason)
 
     static Result success() { return Result(); }
 

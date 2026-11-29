@@ -10,6 +10,7 @@
 #include "../core.h"
 #include "app_state.h"
 #include "discord.h"
+#include "jobs.h"
 #include "release.h"
 #include "self_install.h"
 #include "ui_bridge.h"
@@ -147,6 +148,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
     app.instance = instance;
     app.settings = settings::load();
     app.trouble = reach::trouble_from(app.settings.lobby_trouble);
+    jobs::recover_move();  // before the first check: the setting must point at the one complete game folder
     app.window = window::create(instance, show);
     ui::create_view();
     HWND handle = app.window;

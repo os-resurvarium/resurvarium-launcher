@@ -1,8 +1,9 @@
 // The settings drawer: the folders, voice, hiding, the patch switch, the maintenance buttons and the About line.
 import {send} from './bridge.js';
+import {ask, tell} from './dialog.js';
 import {byId, setText} from './dom.js';
 import {t} from './i18n.js';
-import {connectionLine} from './notices.js';
+import {connectionLine, movePlanText} from './notices.js';
 import {page} from './store.js';
 
 // the game's voice-over languages (-localization), as the website's installer offers them
@@ -57,6 +58,16 @@ function renderConnection(state) {
   select.disabled = busy;
   byId('b_connection').disabled = busy;
   setText('set_connection', connectionLine(connection, page.lang));
+}
+
+// Nothing moves before this was read and confirmed; Cancel (or Escape) also forgets the plan on the native side.
+export function showMovePlan(plan) {
+  const shown = movePlanText(plan, page.lang);
+  if (shown.question) {
+    ask(shown.title, shown.text, t('move_yes'), () => send('move_confirm'), () => send('move_cancel'));
+  } else {
+    tell(shown.title, shown.text);
+  }
 }
 
 export function wireSettings() {

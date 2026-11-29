@@ -24,6 +24,12 @@ inline std::string quote(const std::string& text) {
     return out + "\"";
 }
 
+// {"type":<type>,"<key>":<text as a JSON string, null when empty>}: a server's body reaches the page as text, so no
+// body can add fields (another "type") to the message.
+inline std::string text_message(const std::string& type, const std::string& key, const std::string& text) {
+    return "{\"type\":" + quote(type) + ",\"" + key + "\":" + (text.empty() ? std::string("null") : quote(text)) + "}";
+}
+
 inline size_t value_at(const std::string& text, const std::string& key) {
     size_t at = text.find("\"" + key + "\"");
     if (at == std::string::npos) {

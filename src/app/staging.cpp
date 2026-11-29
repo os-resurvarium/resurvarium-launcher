@@ -216,13 +216,16 @@ Result swap(const fs::path& folder, const std::vector<Change>& changes,
     long long total = static_cast<long long>(steps.size());
     for (size_t index = 0; index < steps.size(); index++) {
         if (!forward(folder, steps[index])) {
-            std::string why = disk::windows_error(GetLastError());
+            DWORD code = GetLastError();
             // undo this step and every one before it; the journal stays until that succeeded
             if (undo(folder, steps, index + 1)) {
                 disk::remove(journal);
             }
-            return Result::failure("write", "cannot put " + steps[index].path + " in place (" + why +
-                                                "; the game or an antivirus may hold it): nothing was changed");
+            Result failed = Result::failure("write", "cannot put " + steps[index].path + " in place (" +
+                                                         disk::windows_error(code) + "): nothing was changed");
+            failed.subject = steps[index].path;  // the page names the file and why, not a guess at the culprit
+            failed.reason = disk::write_reason(code);
+            return failed;
         }
         progress(static_cast<long long>(index) + 1, total);
     }

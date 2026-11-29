@@ -157,6 +157,16 @@ void copy_matching(const fs::path& folder, const std::vector<std::wstring>& exte
 
 }  // namespace
 
+std::string for_support(const std::string& user_cfg_text) {
+    std::string out;
+    for (const std::string& line : lines_of(user_cfg_text)) {
+        bool personal = line.rfind("account_", 0) == 0 || line.rfind("sn_account_", 0) == 0 ||
+                        line.rfind("app_ticket", 0) == 0;
+        out += personal ? "" : line;
+    }
+    return out;
+}
+
 std::string with_login(const std::string& user_cfg_text, const std::string& email) {
     std::vector<std::string> lines = lines_of(user_cfg_text);
     bool same = std::any_of(lines.begin(), lines.end(), [&](const std::string& line) {
@@ -314,6 +324,9 @@ fs::path save_logs(const fs::path& game_log, const fs::path& logs_folder) {
         CopyFileW((logs_folder.parent_path() / L"session" / name).c_str(), (work / name).c_str(), FALSE);
     }
     copy_matching(fs::path(environment(L"LOCALAPPDATA")) / L"Survarium-Steam", {L".journal", L".log", L".cfg"}, work);
+    if (fs::exists(work / L"user.cfg", error)) {
+        disk::write_whole(work / L"user.cfg", for_support(core::read_file(work / L"user.cfg")));
+    }
     auto fresh = fs::file_time_type::clock::now() - std::chrono::hours(12);
     for (const auto& entry : fs::directory_iterator(environment(L"TEMP"), error)) {
         std::wstring name = entry.path().filename().wstring();

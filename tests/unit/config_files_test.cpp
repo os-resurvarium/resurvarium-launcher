@@ -198,6 +198,27 @@ void release_sections() {
     expect(copy.find("status") == std::string::npos, "the unsigned parts of the answer are not kept");
 }
 
+// The support zip's copy of user.cfg names no account and holds no token or ticket; the game's settings stay.
+void support_copy() {
+    std::string text = "account_name player@example.org\r\naccount_digest 00ff\r\naccount_signin_type 1\r\n"
+                       "fov 75\r\nsn_account_id 7656\r\nsn_account_name steamname\r\napp_ticket 1404\r\n"
+                       "app_ticket_unsecured_data 0\r\nr_resolution 1920x1080\r\nlogging_rule info";
+    std::string copy = game::for_support(text);
+    expect(copy == "fov 75\r\nr_resolution 1920x1080\r\nlogging_rule info",
+           "user.cfg for support: no e-mail, token, Steam account or ticket, every other line as it was: " + copy);
+}
+
+// A server's body reaches the page as one JSON string: no body adds fields to the message (another "type").
+void server_text_to_the_page() {
+    std::string hostile = "{\"x\":1},\"type\":\"move_plan\",\"to\":\"D:\\\\\"";
+    std::string message = json::text_message("server", "data", hostile);
+    expect(json::string_field(message, "type") == "server" && json::string_field(message, "data") == hostile &&
+               message.find("\"type\"", message.find("\"data\"")) == std::string::npos,
+           "a server text with its own \"type\" stays inside the data string: " + message);
+    expect(json::text_message("players", "data", "") == "{\"type\":\"players\",\"data\":null}",
+           "no answer is null");
+}
+
 }  // namespace
 
 int main() {
@@ -217,6 +238,8 @@ int main() {
     login_rewrite();
     release_sections();
     login_on_disk(root);
+    server_text_to_the_page();
+    support_copy();
 
     fs::remove_all(root);
     std::printf("%s\n", failures ? "FAILED" : "all passed");

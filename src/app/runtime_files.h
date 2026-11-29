@@ -4,16 +4,17 @@
 #include <string>
 #include <vector>
 
+#include "layout.h"
 #include "result.h"
 #include "update.h"
 
 namespace runtime_files {
 
-constexpr char PROXY[] = "game/binaries/x64/vostok_scaleform.dll";
-constexpr char ORIGINAL[] = "game/binaries/x64/vostok_scaleform_orig.dll";
-constexpr char CONFIG[] = "game/binaries/x64/runtime.cfg";
-constexpr char TEST_CONFIG[] = "game/binaries/x64/runtime_selftest.cfg";
-constexpr int FIRST_SLOT = 76;  // packages appear as resources.76.db and up
+using layout::CONFIG;
+using layout::ORIGINAL;
+using layout::PROXY;
+using layout::TEST_CONFIG;
+constexpr int FIRST_SLOT = layout::LAST_ARCHIVE + 1;  // packages appear as resources.76.db and up
 constexpr int LAST_SLOT = 99;
 
 std::vector<update::Extra> extras(const std::string& proxy_bytes);
@@ -40,6 +41,9 @@ Result remove(const std::filesystem::path& folder);
 // The proxy must be ours (`proxy_sha256`): only ours ends the process before the game's code runs.
 Result self_test(const std::filesystem::path& folder, const Config& config, const std::string& proxy_sha256,
                  unsigned timeout_ms = 60000);
+
+// The game starts from the folder: its exe, the proxy and the original DLL the proxy forwards to are there.
+bool in_place(const std::filesystem::path& folder);
 
 // The original DLL back under its own name, the proxy and runtime.cfg gone.
 Result restore(const std::filesystem::path& folder);

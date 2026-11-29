@@ -2,6 +2,7 @@
 //   release_check <launcher.json> <newest seen sequence> [<public keys, 128 hex digits each, comma-separated>]
 //                 (no keys: the build's own)
 //   release_check --embedded-key   (the build's keys, comma-separated, or "none")
+//   release_check --classify <relative path>...   (one line per path: "<game 0|1> <launcher 0|1> <path>")
 // Prints "valid ..." and the packages the launcher would install (exit 0), or "refused <why>: <detail>" (exit 1).
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "../../src/app/entries.h"
+#include "../../src/app/owned.h"
 #include "../../src/app/patches.h"
 #include "../../src/app/release.h"
 #include "../../src/core.h"
@@ -61,6 +63,13 @@ int report(const release::Release& found) {
 }  // namespace
 
 int main(int count, char** arguments) {
+    if (count >= 2 && std::string(arguments[1]) == "--classify") {
+        for (int index = 2; index < count; index++) {
+            std::printf("%d %d %s\n", owned::game_path(arguments[index]) ? 1 : 0,
+                        owned::launcher_path(arguments[index]) ? 1 : 0, arguments[index]);
+        }
+        return 0;
+    }
     if (count == 2 && std::string(arguments[1]) == "--embedded-key") {
         std::string keys;
         for (const release::PublicKey& key : release::embedded_keys()) {
