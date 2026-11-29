@@ -264,15 +264,22 @@ void close(const std::vector<DWORD>& process_ids) {
 
 HANDLE start(const fs::path& folder, const std::string& server, const std::string& voice, const fs::path& game_log,
              std::string& error) {
-    fs::path exe = exe_of(folder);
     std::string language = voice == "auto" || voice.empty() ? core::language_of(folder / L"launcher.cfg") : voice;
-    // The game opens a visible console unless its parent has one: a CREATE_NO_WINDOW cmd gives it a hidden one,
-    // and /wait keeps cmd alive until the game ends.
     debug_logging_off();
+    return start_logged(exe_of(folder), server, language, game_log, error);
+}
+
+HANDLE start_logged(const fs::path& exe, const std::string& server, const std::string& language,
+                    const fs::path& game_log, std::string& error) {
+    // The game opens a visible console unless its parent has one: a CREATE_NO_WINDOW cmd gives it a hidden one.
+    // cmd runs the game itself and waits for it ("start" would give the game no standard handles: its log, which it
+    // writes to stdout unbuffered, line by line, would never reach the file). With /s cmd takes the text between
+    // the outer quotes as it is.
     std::wstring system = environment(L"SystemRoot") + L"\\System32\\cmd.exe";
-    std::wstring command = L"\"" + system + L"\" /d /c start \"\" /wait \"" + exe.wstring() +
+    std::wstring command = L"\"" + system + L"\" /d /s /c \"\"" + exe.wstring() +
                            L"\" -product_name=Survarium-Steam -server=" + core::widen(server) + L" -localization=" +
-                           core::widen(language) + L" -bugtrap_crash_marker -console -log_to_stdout -log_verbosity=info";
+                           core::widen(language) +
+                           L" -bugtrap_crash_marker -console -log_to_stdout -log_verbosity=info\"";
     SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
     HANDLE log = CreateFileW(game_log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS,
                              FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -303,7 +310,7 @@ fs::path save_logs(const fs::path& game_log, const fs::path& logs_folder) {
     std::error_code error;
     fs::create_directories(work, error);
     CopyFileW(game_log.c_str(), (work / L"game_log.txt").c_str(), FALSE);
-    for (const wchar_t* name : {L"hook.log", L"launcher.log", L"selftest_game_log.txt"}) {
+    for (const wchar_t* name : {L"hook.log", L"launcher.log", L"connection.txt", L"selftest_game_log.txt"}) {
         CopyFileW((logs_folder.parent_path() / L"session" / name).c_str(), (work / name).c_str(), FALSE);
     }
     copy_matching(fs::path(environment(L"LOCALAPPDATA")) / L"Survarium-Steam", {L".journal", L".log", L".cfg"}, work);

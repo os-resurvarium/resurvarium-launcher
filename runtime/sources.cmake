@@ -18,4 +18,5 @@ set(RUNTIME_SOURCES
     ${RUNTIME_DIR}/features/command_line.cpp
     ${RUNTIME_DIR}/features/cursor_fix.cpp
     ${RUNTIME_DIR}/features/loading_focus.cpp
+    ${RUNTIME_DIR}/features/victory_banner.cpp
     ${RUNTIME_DIR}/features/mod_hud.cpp)
