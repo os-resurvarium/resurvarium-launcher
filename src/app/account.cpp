@@ -210,15 +210,35 @@ void ask_players() {
 void join(const std::string& secret) {
     app.join_secret = secret;
     app.join_until = GetTickCount64() + JOIN_MS;
-    if (!app.game) {
-        ShowWindow(app.window, SW_SHOW);
-        SetForegroundWindow(app.window);
-        play::start();  // only when ready; otherwise the window shows why
+    if (app.game) {
+        send_join();  // the game runs: the invitation reaches it there
+        return;
     }
+    // nothing starts before the player said yes on the page (join_confirm); no answer lets the secret expire
+    app.join_asked = true;
+    ShowWindow(app.window, SW_SHOW);
+    SetForegroundWindow(app.window);
+    ui::post("{\"type\":\"join_ask\"}");
+}
+
+void answer_join(bool yes) {
+    if (!app.join_asked) {
+        return;  // only an asked Join is answered
+    }
+    app.join_asked = false;
+    if (!yes) {
+        app.join_secret.clear();
+        return;
+    }
+    app.join_until = GetTickCount64() + JOIN_MS;
+    play::start();  // only when ready; otherwise the window shows why
     send_join();
 }
 
 void send_join() {
+    if (app.join_asked) {
+        return;  // not before the player's yes
+    }
     if (app.join_secret.empty() || GetTickCount64() > app.join_until || app.settings.token.empty()) {
         app.join_secret.clear();
         return;

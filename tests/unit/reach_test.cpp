@@ -320,6 +320,19 @@ void test_a_lost_ping_is_sent_again() {
            "a ping lost on both tries still counts: large pings that never pass make the entry unusable");
 }
 
+// The check's time covers the name lookup: an entry whose host does not resolve ends within the timeout.
+void test_the_lookup_counts_against_the_time() {
+    entries::Policy policy = quick_policy();
+    entries::Entry entry = entry_of("main", 1, 2, {3});
+    entry.host = "no-such-host.invalid";
+    auto started = std::chrono::steady_clock::now();
+    reach::Report report = reach::check({entry}, policy);
+    auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+    expect(report.entries[0].address.empty() && !reach::usable(report.entries[0]) &&
+               took.count() < policy.timeout_ms + 500,
+           "a host that does not resolve: not usable, within the check's time");
+}
+
 void test_choice() {
     entries::Policy policy;
     reach::Report report;
@@ -432,6 +445,7 @@ int main() {
     test_all_ports_answer();
     test_blocked_cases();
     test_a_lost_ping_is_sent_again();
+    test_the_lookup_counts_against_the_time();
     test_choice();
     test_start_choice();
     test_trouble();

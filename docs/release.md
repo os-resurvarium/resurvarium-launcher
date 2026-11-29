@@ -132,22 +132,31 @@ python tools/release.py files --game <clean game folder> --base https://<host>/g
 python tools/release.py sign --manifest <launcher.json now> --launcher-exe <signed exe>
                              --launcher-url https://<site>/download/ResurvariumLauncher-<version>.exe
                              [--files <upload folder>/game_files.txt] [--sections <sections.json>]
-                             --out <new launcher.json>
+                             --out <new launcher.json> [--yes]
 python tools/release.py amend --manifest <launcher.json now> --out <new launcher.json> [--sections <sections.json>]
-                              [--feature-off <name>[,<from>[,<to>]]]... [--feature-on <name>]...
+                              [--feature-off <name>[,<from>[,<to>]]]... [--feature-on <name>]... [--packages] [--yes]
 python tools/release.py verify <launcher.json> [--public-key <hex>]
 ```
 
-`amend` signs the current release again without a new launcher: the same launcher, game build and file list, a higher
-sequence, and the packages, `entries`, `check` and `features_off` as the given `launcher.json` now has them.
+`amend` signs the current release again without a new launcher: the same launcher, game build, file list and
+packages, a higher sequence, and `entries`, `check` and `features_off` as the given `launcher.json` now has them. The
+packages stay as signed (the file's unsigned `game.packages` can be saved by the control panel); `--packages` signs the
+file's list instead. Before asking for the passphrase, `sign` and `amend` print every value a launcher acts on that
+the new signed text changes against the current one (launcher version, URL, size and hash, game build, file list,
+packages, entries, check values, features off) and ask `sign this? [y/N]`; `--yes` skips only the question.
 `--feature-off victory_banner` switches that runtime feature off for every launcher; `--feature-off name,1.2.2,1.2.4`
 only for those versions. A feature's name is the one its file registers (`runtime/features/`); `command_line` cannot
 be switched off, because the other features' deferred work runs through it.
 
-1. Build with `build.bat` (tests included) and your `LAUNCHER_*` settings. `sign` refuses a launcher that does not
-   carry the signing key's public half in its `LAUNCHER_RELEASE_KEYS`, and a development build: one that carries the text
-   `NOT FOR RELEASE: development build` (put it into a build of your own that must never ship).
-2. Sign the exe with the project's Authenticode certificate (the launcher exe; the proxy DLL is inside it).
+1. Build with `build.bat` (tests included), your `LAUNCHER_*` settings and `LAUNCHER_SIGN_THUMBPRINT=<certificate
+   thumbprint>`: the build signs the proxy DLL right after its link, before `app.rc` embeds it, and then the exe
+   (`cmake -S . -B build -DLAUNCHER_SIGN_THUMBPRINT=<thumbprint>`; `signtool` must find the certificate). A build that
+   adds this tree as a subdirectory takes the same `-D` on its own configure. The value stays in that build folder's
+   cache, so every later build there signs too until it is cleared (`-DLAUNCHER_SIGN_THUMBPRINT=`). A proxy cannot be
+   signed afterwards: it is inside the exe. `sign` refuses a launcher that does not carry the signing key's public
+   half in its `LAUNCHER_RELEASE_KEYS`, a development build (one that carries the text
+   `NOT FOR RELEASE: development build`), and one whose embedded proxy DLL has no Authenticode signature.
+2. If the build did not sign the exe itself, sign the exe with the project's Authenticode certificate.
 3. `files` (only when the files change): upload the folder's content to `--base` (our files and settings files only).
 4. `sign`, then `verify`. Upload the exe and any packages first, the new `launcher.json` last.
 

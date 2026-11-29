@@ -176,6 +176,8 @@ void on_message(const std::string& message) {
         pick_source();
     } else if (command == "pick_place" && idle) {
         pick_place();
+    } else if (command == "join_confirm" || command == "join_cancel") {
+        account::answer_join(command == "join_confirm");
     } else if (command == "move_cancel") {
         app.planned_move.clear();  // the player said no: a later confirm (from anything) has no place to go
     } else if (command == "move_confirm" && idle) {

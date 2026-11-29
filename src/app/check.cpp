@@ -99,8 +99,7 @@ void locate(const Inputs& inputs, Found& found) {
 }
 
 void inspect_folder(const Inputs& inputs, Found& found) {
-    std::string expected = found.release.valid ? found.release.exe_sha256
-                                               : json::string_field(found.server, "exe_sha256", KNOWN_EXE_SHA256);
+    std::string expected = release::expected_exe(found.release);
     if (inputs.before_play) {
         found.list = inputs.list;
         found.listed = !found.list.base.empty();

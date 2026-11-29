@@ -40,5 +40,15 @@ class Hardening(unittest.TestCase):
         self.assertEqual(flags, LOAD_LIBRARY_SEARCH_SYSTEM32)
 
 
+class Sources(unittest.TestCase):
+    def test_the_discord_pipe_lets_its_server_only_identify_the_launcher(self):
+        """A program posing as Discord's pipe server must not act as the player (SQOS identification)."""
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'app', 'discord.cpp'),
+                  encoding='utf-8') as file:
+            source = file.read()
+        opened = source[source.index('discord-ipc-'):source.index('if (pipe == INVALID_HANDLE_VALUE)')]
+        self.assertIn('SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION', opened)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -45,6 +45,15 @@ CHECK_RANGES = {'timeout_ms': (200, 10000), 'pings': (1, 16), 'large_pings': (0,
                 'valid_minutes': (0, 1440), 'loss_step': (1, 100), 'delay_step_ms': (1, 1000), 'retry_days': (0, 365)}
 
 
+class Refused(ValueError):
+    """A value release.py will not write or sign: raised by require(), never skipped (unlike assert under python -O)."""
+
+
+def require(condition, what):
+    if not condition:
+        raise Refused(str(what))
+
+
 def safe_path(relative):
     """The same rule as safe_path in src/app/file_list.cpp."""
     parts = relative.split('/')
@@ -105,13 +114,13 @@ def game_files(folder, skipped):
 
 
 def make_files(folder, base, out, skipped=SKIPPED, kept=KEPT, ours=(), removed=()):
-    assert base.startswith('https://') and base.endswith('/'), '--base must be https://... ending with /'
+    require(base.startswith('https://') and base.endswith('/'), '--base must be https://... ending with /')
     os.makedirs(out, exist_ok=True)
     lines = ['# Resurvarium game files (tools/release.py files)', f'base {base}']
     total = 0
     listed = set()
     for relative, full in game_files(folder, skipped):
-        assert safe_path(relative), relative
+        require(safe_path(relative), relative)
         sha256, size = sha256_file(full), os.path.getsize(full)
         marker = '?' if relative in kept else '!' if any(fnmatch.fnmatch(relative, pattern) for pattern in ours) else ''
         lines.append(f'{marker}{sha256} {size} {relative}')
@@ -122,7 +131,7 @@ def make_files(folder, base, out, skipped=SKIPPED, kept=KEPT, ours=(), removed=(
             shutil.copyfile(full, target)
         print(f'{size:>12} {marker or " "}{relative}')
     for relative in removed:
-        assert safe_path(relative) and relative.lower() not in listed, f'--removed {relative}: not a free, safe path'
+        require(safe_path(relative) and relative.lower() not in listed, f'--removed {relative}: not a free, safe path')
         lines.append(f'-{relative}')
     text = '\n'.join(lines) + '\n'
     list_sha256 = hashlib.sha256(text.encode('utf-8')).hexdigest()
@@ -235,17 +244,80 @@ def stored_public_key(path):
 
 def public_key_from_hex(text):
     xy = bytes.fromhex(text.strip())
-    assert len(xy) == 64, 'a public key is 128 hex digits'
+    require(len(xy) == 64, 'a public key is 128 hex digits')
     return ec.EllipticCurvePublicNumbers(int.from_bytes(xy[:32], 'big'), int.from_bytes(xy[32:], 'big'),
                                          ec.SECP256R1()).public_key()
 
 
+def embedded_images(data):
+    """(offset, certificate table offset, its size) of every PE image inside `data` after the file's own header: the
+    proxy DLL the launcher writes into its game folder is one (app.rc embeds it)."""
+    images = []
+    at = data.find(b'MZ', 1)
+    while at > 0:
+        if at + 0x40 <= len(data):
+            pe = at + struct.unpack_from('<I', data, at + 0x3C)[0]
+            magic = struct.unpack_from('<H', data, pe + 24)[0] if pe + 26 <= len(data) else 0
+            if data[pe:pe + 4] == b'PE\0\0' and magic in (0x10B, 0x20B):
+                directory = pe + 24 + (112 if magic == 0x20B else 96) + 4 * 8  # IMAGE_DIRECTORY_ENTRY_SECURITY
+                if directory + 8 <= len(data):
+                    images.append((at, *struct.unpack_from('<II', data, directory)))
+        at = data.find(b'MZ', at + 2)
+    return images
+
+
+def check_proxy_signed(data):
+    """Every embedded image (the proxy) carries an Authenticode signature: a WIN_CERTIFICATE of PKCS#7 signed data."""
+    images = embedded_images(data)
+    if not images:
+        raise ValueError('it carries no embedded proxy DLL')
+    for start, table, size in images:
+        header = data[start + table:start + table + 8] if table and size >= 8 else b''
+        length, revision, kind = struct.unpack('<IHH', header) if len(header) == 8 else (0, 0, 0)
+        if not (8 <= length <= size and revision == 0x0200 and kind == 0x0002):
+            raise ValueError(f'the proxy DLL embedded at {start:#x} has no Authenticode signature: build the release '
+                             'with LAUNCHER_SIGN_THUMBPRINT set, so the proxy is signed before it is embedded '
+                             '(docs/release.md)')
+
+
 def check_launcher(exe, key):
+    """`key`: the release key or its public half."""
     data = open(exe, 'rb').read()
+    public = key.public_key() if hasattr(key, 'public_key') else key
     if NOT_FOR_RELEASE in data:
         raise ValueError(f'{exe} is a development build (it carries the "not for release" marker)')
-    if public_xy(key.public_key()).hex().encode('ascii') not in data:
+    if public_xy(public).hex().encode('ascii') not in data:
         raise ValueError(f'{exe} does not carry this release key: it would refuse the manifest (LAUNCHER_RELEASE_KEYS)')
+    check_proxy_signed(data)
+
+
+# what the confirmation before signing shows: everything a launcher acts on
+SHOWN = ('launcher_version', 'launcher_url', 'launcher_size', 'launcher_sha256', 'exe_sha256', 'files_url', 'packages',
+         'entries', 'check', 'features_off')
+
+
+def changes(signed_text, body):
+    """Lines naming each value the new signed body changes against the currently signed text, with both values."""
+    try:
+        old = json.loads(signed_text) if signed_text else {}
+    except ValueError:
+        old = {}
+    lines = []
+    for key in SHOWN:
+        before, after = old.get(key), body.get(key)
+        if before != after:
+            lines.append(f'{key}:\n  signed now: {json.dumps(before)}\n  to sign:    {json.dumps(after)}')
+    return lines
+
+
+def confirm(manifest, body, yes=False):
+    """Shows what signing changes against the current release and asks before the passphrase; --yes skips the
+    question (automation), never the listing."""
+    lines = changes(manifest.get('signed', ''), body)
+    print('what this signature changes against the current release:')
+    print('\n'.join(lines) if lines else '  nothing a launcher acts on (only the sequence)')
+    if not yes and input('sign this? [y/N] ').strip().lower() not in ('y', 'yes'):
+        sys.exit('nothing signed')
 
 
 def exe_version(path):
@@ -309,39 +381,39 @@ def whole(value, lowest, highest):
 
 def check_sections(body):
     entries = body.get('entries', [])
-    assert body.get('entries_format', ENTRIES_FORMAT) == ENTRIES_FORMAT, 'entries_format'
-    assert len(entries) <= ENTRIES_MAX and len({entry['name'] for entry in entries}) == len(entries), 'entries'
+    require(body.get('entries_format', ENTRIES_FORMAT) == ENTRIES_FORMAT, 'entries_format')
+    require(len(entries) <= ENTRIES_MAX and len({entry['name'] for entry in entries}) == len(entries), 'entries')
     for entry in entries:
-        assert ENTRY_NAME.fullmatch(entry['name']) and HOST_NAME.fullmatch(entry['host']), entry
-        assert whole(entry['login'], 1, 65535) and whole(entry['lobby'], 1, 65535), entry
-        assert 0 < len(entry['match']) <= MATCH_PORTS_MAX and all(whole(port, 1, 65535) for port in entry['match']), entry
+        require(ENTRY_NAME.fullmatch(entry['name']) and HOST_NAME.fullmatch(entry['host']), entry)
+        require(whole(entry['login'], 1, 65535) and whole(entry['lobby'], 1, 65535), entry)
+        require(0 < len(entry['match']) <= MATCH_PORTS_MAX and all(whole(port, 1, 65535) for port in entry['match']), entry)
     for key, value in body.get('check', {}).items():
-        assert key in CHECK_RANGES and whole(value, *CHECK_RANGES[key]), f'check.{key}'
+        require(key in CHECK_RANGES and whole(value, *CHECK_RANGES[key]), f'check.{key}')
     for switch in body.get('features_off', []):
-        assert FEATURE_NAME.fullmatch(switch['name']), switch
-        assert all(VERSION.fullmatch(switch[bound]) for bound in ('from', 'to') if bound in switch), switch
+        require(FEATURE_NAME.fullmatch(switch['name']), switch)
+        require(all(VERSION.fullmatch(switch[bound]) for bound in ('from', 'to') if bound in switch), switch)
 
 
 def check_body(text):
     body = json.loads(text)
-    assert all(32 <= ord(letter) < 127 for letter in text), 'the signed text must be printable ASCII'
-    assert body['format'] in FORMATS and isinstance(body['sequence'], int) and body['sequence'] >= 0
-    assert re.fullmatch(r'\d{1,4}(\.\d{1,4}){0,3}', body['launcher_version']), body['launcher_version']
-    assert body['launcher_url'].startswith('https://') and body['launcher_url'].endswith('.exe'), body['launcher_url']
-    assert HEX64.fullmatch(body['launcher_sha256']) and HEX64.fullmatch(body['exe_sha256'])
-    assert 0 < body['launcher_size'] <= 64 << 20
+    require(all(32 <= ord(letter) < 127 for letter in text), 'the signed text must be printable ASCII')
+    require(body['format'] in FORMATS and isinstance(body['sequence'], int) and body['sequence'] >= 0, 'format and sequence')
+    require(re.fullmatch(r'\d{1,4}(\.\d{1,4}){0,3}', body['launcher_version']), body['launcher_version'])
+    require(body['launcher_url'].startswith('https://') and body['launcher_url'].endswith('.exe'), body['launcher_url'])
+    require(HEX64.fullmatch(body['launcher_sha256']) and HEX64.fullmatch(body['exe_sha256']), 'launcher_sha256 and exe_sha256')
+    require(0 < body['launcher_size'] <= 64 << 20, 'launcher_size')
     if 'files_url' in body:
-        assert body['files_url'].startswith('https://') and HEX64.fullmatch(body['files_sha256']), body['files_url']
-        assert 0 < body['files_size'] <= 4 << 20, body['files_size']  # the launcher's limit
+        require(body['files_url'].startswith('https://') and HEX64.fullmatch(body['files_sha256']), body['files_url'])
+        require(0 < body['files_size'] <= 4 << 20, body['files_size'])  # the launcher's limit
     for package in body['packages']:
-        assert re.fullmatch(r'[a-z0-9-]{1,40}', package['id']) and HEX64.fullmatch(package['sha256']), package
-        assert package['url'].startswith('https://') and '/patches/' in package['url'], package
+        require(re.fullmatch(r'[a-z0-9-]{1,40}', package['id']) and HEX64.fullmatch(package['sha256']), package)
+        require(package['url'].startswith('https://') and '/patches/' in package['url'], package)
     top = text[:text.find('"packages"')]
     for key in ('version', 'size', 'sha256', 'url', 'id'):  # the launcher finds a key by its first appearance
-        assert f'"{key}"' not in top, key
+        require(f'"{key}"' not in top, key)
     check_sections(body)
     for key in ('entries_format', 'entries', 'check', 'features_off'):  # after the packages: older launchers stop there
-        assert f'"{key}"' not in top, key
+        require(f'"{key}"' not in top, key)
 
 
 def sign(text, key):
@@ -364,11 +436,11 @@ def verify_text(text, signature, public_key):
 def signed_manifest(manifest, text, body, key):
     """launcher.json around a signed text: the unsigned fields old launchers read, and the next release's inputs."""
     signature = sign(text, key)
-    assert verify_text(text, signature, key.public_key())
+    require(verify_text(text, signature, key.public_key()), 'the new signature does not verify')
     out = {
         'launcher': body['launcher_version'],  # read by launchers before 1.0.3
         'game': {'build': manifest['game'].get('build', '0.69d'), 'exe_sha256': body['exe_sha256'],
-                 'packages': manifest['game'].get('packages', [])},
+                 'packages': body['packages']},  # as signed: the next sign starts from these
         'signed': text,
         'signature': signature,
     }
@@ -383,18 +455,25 @@ def make_manifest(manifest, exe, url, key, sequence=None, files=None):
     return signed_manifest(manifest, text, body, key)
 
 
-def amend_manifest(manifest, key, sequence=None):
-    """The current release signed again with the manifest's packages, entries, check values and feature switches.
+def amended_body(manifest, sequence=None, packages=False):
+    """The current signed text with the manifest's entries, check values and feature switches, and a higher sequence.
 
-    The launcher, the game build and the file list stay as signed; the sequence rises, so launchers take it."""
+    The launcher, the game build, the file list and the packages stay as signed: the manifest's unsigned package list
+    (which the control panel can save) is taken only with `packages`."""
     check_body(manifest['signed'])
     body = json.loads(manifest['signed'])
     body['sequence'] = max(int(time.time()), body['sequence'] + 1) if sequence is None else sequence
-    body['packages'] = [{name: package[name] for name in ('id', 'version', 'size', 'sha256', 'url')}
-                        for package in manifest['game'].get('packages', [])]
+    if packages:
+        body['packages'] = [{name: package[name] for name in ('id', 'version', 'size', 'sha256', 'url')}
+                            for package in manifest['game'].get('packages', [])]
     add_sections(body, manifest)
     text = json.dumps(body, separators=(',', ':'), ensure_ascii=True)
     check_body(text)
+    return text, body
+
+
+def amend_manifest(manifest, key, sequence=None, packages=False):
+    text, body = amended_body(manifest, sequence, packages)
     return signed_manifest(manifest, text, body, key)
 
 
@@ -452,8 +531,8 @@ def main():
     signing.add_argument('--files', help='game_files.txt from the files command (uploaded first): launchers check '
                                          'the game files against it and fetch our files')
     amending = commands.add_parser('amend', help='sign the current release again without a new launcher: its '
-                                                 'packages, entries, check values and feature switches as the '
-                                                 'manifest now has them')
+                                                 'entries, check values and feature switches as the manifest now has '
+                                                 'them; the signed packages stay unless --packages')
     amending.add_argument('--key', default=DEFAULT_KEY)
     amending.add_argument('--manifest', required=True, help='the current launcher.json, edited where it changes')
     amending.add_argument('--out', required=True)
@@ -463,6 +542,11 @@ def main():
                           help='switch a runtime feature off, for all launchers or for versions FROM to TO')
     amending.add_argument('--feature-on', action='append', default=[], metavar='NAME',
                           help='take a feature off the switched-off list')
+    amending.add_argument('--packages', action='store_true',
+                          help="sign the manifest's package list (game.packages) instead of keeping the signed one")
+    for command in (signing, amending):
+        command.add_argument('--yes', action='store_true',
+                             help='sign without asking after the list of changes (automation; the list is printed)')
     checking = commands.add_parser('verify')
     checking.add_argument('manifest')
     checking.add_argument('--public-key', help='the public half as keygen prints it (default: the --key file\'s)')
@@ -485,9 +569,8 @@ def main():
     elif args.command == 'files':
         make_files(args.game, args.base, args.out, SKIPPED + args.skip, ours=args.ours, removed=args.removed)
     elif args.command == 'sign':
-        key = load_key(args.key)
         try:
-            check_launcher(args.launcher_exe, key)
+            check_launcher(args.launcher_exe, stored_public_key(args.key))
         except ValueError as refusal:
             sys.exit(f'refused: {refusal}')
         manifest = json.load(open(args.manifest, encoding='utf-8'))
@@ -496,7 +579,10 @@ def main():
                 take_sections(manifest, args.sections)
             except ValueError as refusal:
                 sys.exit(f'refused: {refusal}')
-        out = make_manifest(manifest, args.launcher_exe, args.launcher_url, key, files=args.files)
+        text, body = signed_body(manifest, args.launcher_exe, args.launcher_url, int(time.time()), args.files)
+        confirm(manifest, body, args.yes)
+        key = load_key(args.key)
+        out = signed_manifest(manifest, text, body, key)
         with open(args.out, 'w', encoding='utf-8', newline='\n') as file:
             json.dump(out, file, indent=1)
         verify_file(args.out, key.public_key())
@@ -512,8 +598,10 @@ def main():
         for switch in args.feature_off:
             name, first, last = (switch.split(',') + ['', ''])[:3]
             switch_feature(manifest, name, first, last)
+        text, body = amended_body(manifest, packages=args.packages)
+        confirm(manifest, body, args.yes)
         key = load_key(args.key)
-        out = amend_manifest(manifest, key)
+        out = signed_manifest(manifest, text, body, key)
         with open(args.out, 'w', encoding='utf-8', newline='\n') as file:
             json.dump(out, file, indent=1)
         verify_file(args.out, key.public_key())
@@ -523,4 +611,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Refused as refusal:
+        sys.exit(f'refused: {refusal}')

@@ -15,7 +15,8 @@ void refresh_presence();
 void ask_players();
 
 // A Join clicked in Discord: the game starts if it can, then the squad leader's invitation reaches it.
-void join(const std::string& secret);
+void join(const std::string& secret);  // a Discord Join: the page asks before anything starts
+void answer_join(bool yes);
 void send_join();  // retried by the window's timer until the server has sent the invitation
 
 // Tells the server which signed release the game files are. Fire and forget: a start never waits for it.

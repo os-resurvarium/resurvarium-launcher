@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <memory>
+#include <mutex>
 #include <random>
 #include <thread>
 
@@ -151,16 +154,47 @@ bool all_answers_in(const std::vector<Target>& targets) {
     });
 }
 
-bool resolve(const std::string& host, sockaddr_in& address, std::string& text) {
-    addrinfo hints{};
-    hints.ai_family = AF_INET;  // the game itself speaks IPv4 only
-    hints.ai_socktype = SOCK_DGRAM;
-    addrinfo* found = nullptr;
-    if (getaddrinfo(host.c_str(), nullptr, &hints, &found) != 0 || !found) {
+// The name lookup within `wait_ms`, the check's own time: a lookup that hangs is left to end on its own (it holds
+// its own Winsock reference) and the entry counts as not resolved.
+bool resolve(const std::string& host, unsigned wait_ms, sockaddr_in& address, std::string& text) {
+    struct Lookup {
+        std::mutex lock;
+        std::condition_variable ended;
+        bool done = false;
+        bool found = false;
+        sockaddr_in address{};
+    };
+    auto lookup = std::make_shared<Lookup>();
+    std::thread([lookup, host] {
+        WSADATA started{};
+        bool winsock = WSAStartup(MAKEWORD(2, 2), &started) == 0;
+        addrinfo hints{};
+        hints.ai_family = AF_INET;  // the game itself speaks IPv4 only
+        hints.ai_socktype = SOCK_DGRAM;
+        addrinfo* found = nullptr;
+        bool resolved = winsock && getaddrinfo(host.c_str(), nullptr, &hints, &found) == 0 && found;
+        sockaddr_in result{};
+        if (resolved) {
+            result = *reinterpret_cast<sockaddr_in*>(found->ai_addr);
+        }
+        if (found) {
+            freeaddrinfo(found);
+        }
+        if (winsock) {
+            WSACleanup();
+        }
+        std::lock_guard<std::mutex> guard(lookup->lock);
+        lookup->done = true;
+        lookup->found = resolved;
+        lookup->address = result;
+        lookup->ended.notify_all();
+    }).detach();
+    std::unique_lock<std::mutex> guard(lookup->lock);
+    if (!lookup->ended.wait_for(guard, std::chrono::milliseconds(wait_ms), [&] { return lookup->done; }) ||
+        !lookup->found) {
         return false;
     }
-    address = *reinterpret_cast<sockaddr_in*>(found->ai_addr);
-    freeaddrinfo(found);
+    address = lookup->address;
     char dotted[INET_ADDRSTRLEN] = {};
     inet_ntop(AF_INET, &address.sin_addr, dotted, sizeof(dotted));
     text = dotted;
@@ -184,11 +218,11 @@ bool all_echoed(const Target& target, const entries::Policy& policy) {
 }
 
 void probe_entry(EntryResult& result, const entries::Policy& policy) {
+    Stopwatch watch;  // the name lookup counts against the check's time too
     sockaddr_in host{};
-    if (!resolve(result.entry.host, host, result.address)) {
+    if (!resolve(result.entry.host, static_cast<unsigned>(policy.timeout_ms), host, result.address)) {
         return;
     }
-    Stopwatch watch;
     std::string number = random_number();
     SOCKET udp = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     set_nonblocking(udp);

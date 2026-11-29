@@ -29,6 +29,10 @@ struct Release {
     bool kept = false;  // read from this PC's copy of the last accepted release (kept.h): the server gave none now
 };
 
+// The game build Play expects: the verified release's exe, else the build's own known 0.69d exe (never a value from
+// an unsigned answer: a hostile answer would put fresh installs into "wrong build").
+std::string expected_exe(const Release& found);
+
 // Number by number: older("1.2.9", "1.2.10") is true.
 bool older(const std::string& mine, const std::string& theirs);
 

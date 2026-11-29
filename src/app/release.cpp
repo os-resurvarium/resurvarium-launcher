@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <fstream>
 #include <vector>
+#include "../common.h"
 #include "../core.h"
 #include "endpoints.h"
 #include "json.h"
@@ -145,6 +146,10 @@ fs::path own_exe() {
 }
 
 }  // namespace
+
+std::string expected_exe(const Release& found) {
+    return found.valid && !found.exe_sha256.empty() ? found.exe_sha256 : std::string(KNOWN_EXE_SHA256);
+}
 
 bool older(const std::string& mine, const std::string& theirs) {
     size_t mine_at = 0;

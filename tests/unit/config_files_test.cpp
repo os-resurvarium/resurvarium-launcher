@@ -13,6 +13,7 @@
 #include "../../src/app/release.h"
 #include "../../src/app/runtime_files.h"
 #include "../../src/app/settings.h"
+#include "../../src/common.h"
 #include "../../src/core.h"
 
 namespace fs = std::filesystem;
@@ -208,6 +209,17 @@ void support_copy() {
            "user.cfg for support: no e-mail, token, Steam account or ticket, every other line as it was: " + copy);
 }
 
+// Play's expected build: a verified release's exe, else the known 0.69d exe, never an unsigned answer's value.
+void expected_build() {
+    release::Release refused;
+    refused.exe_sha256 = std::string(64, 'a');  // as an unverified answer could say
+    release::Release verified;
+    verified.valid = true;
+    verified.exe_sha256 = std::string(64, 'b');
+    expect(release::expected_exe(refused) == KNOWN_EXE_SHA256 && release::expected_exe(verified) == verified.exe_sha256,
+           "the expected build comes from a verified release or the built-in known hash");
+}
+
 // A server's body reaches the page as one JSON string: no body adds fields to the message (another "type").
 void server_text_to_the_page() {
     std::string hostile = "{\"x\":1},\"type\":\"move_plan\",\"to\":\"D:\\\\\"";
@@ -240,6 +252,7 @@ int main() {
     login_on_disk(root);
     server_text_to_the_page();
     support_copy();
+    expected_build();
 
     fs::remove_all(root);
     std::printf("%s\n", failures ? "FAILED" : "all passed");

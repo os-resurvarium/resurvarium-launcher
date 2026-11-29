@@ -82,6 +82,7 @@ struct App {
     bool signing_in = false;
     std::string join_secret;         // kept until the server has sent the invitation
     ULONGLONG join_until = 0;
+    bool join_asked = false;         // a Join waits for the player's answer on the page
 };
 
 extern App app;

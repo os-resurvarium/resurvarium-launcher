@@ -1,7 +1,7 @@
 // The launcher's page (index.html's one script): draws what the native side reports and sends it the player's clicks.
 import {renderAccount, wireAccount} from './page/account.js';
 import {listen, send} from './page/bridge.js';
-import {closeDialog} from './page/dialog.js';
+import {ask, closeDialog} from './page/dialog.js';
 import {renderBar, renderDock, wireDock} from './page/dock.js';
 import {byId} from './page/dom.js';
 import {renderLinks, wireHeader} from './page/header.js';
@@ -89,6 +89,8 @@ const HANDLERS = {
     page.account = {...message, profile: parsed(message.profile)};
     renderAccount();
   },
+  // a Discord Join: nothing starts before the player said yes
+  join_ask: () => ask(t('join_title'), t('join_text'), t('join_yes'), () => send('join_confirm'), () => send('join_cancel')),
   players: message => {
     page.players = parsed(message.data);
     renderPlayers();

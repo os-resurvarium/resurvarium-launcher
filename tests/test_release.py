@@ -5,6 +5,8 @@
 import hashlib
 import json
 import os
+import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -26,6 +28,20 @@ def with_passphrase(secret=PASSPHRASE):
 def embedded(key):
     """How a build carries the key: its hex text (LAUNCHER_RELEASE_KEYS)."""
     return release.public_xy(key.public_key()).hex().encode('ascii')
+
+
+def proxy_image(signed=True):
+    """A minimal 64-bit PE image as the launcher embeds its proxy: with a PKCS#7 WIN_CERTIFICATE, or without one."""
+    header = bytearray(0x40)
+    header[0:2] = b'MZ'
+    struct.pack_into('<I', header, 0x3C, 0x40)
+    optional = bytearray(240)
+    struct.pack_into('<H', optional, 0, 0x20B)
+    size = 0x40 + 24 + len(optional)
+    if signed:
+        struct.pack_into('<II', optional, 112 + 4 * 8, size, 16)  # the security directory: where the table is
+    certificate = struct.pack('<IHH', 16, 0x0200, 0x0002) + b'\0' * 8 if signed else b''
+    return bytes(header) + b'PE\0\0' + b'\0' * 20 + bytes(optional) + certificate
 
 
 def write(path, data):
@@ -126,10 +142,29 @@ class Files(unittest.TestCase):
 
     def test_a_removal_must_be_a_free_safe_path(self):
         for bad in ('launcher.cfg', '../x', 'game/x.', 'c:/x', 'game\\x'):
-            with self.assertRaises(AssertionError):
+            with self.assertRaises(release.Refused):
                 release.make_files(self.game, BASE, self.out, removed=[bad])
         self.assertTrue(release.safe_path('game/a b.db'))
         self.assertFalse(release.safe_path('game//a'))
+
+
+class RealChecks(unittest.TestCase):
+    def test_the_checks_hold_under_python_minus_o(self):
+        """python -O drops assert statements: release.py's checks are not asserts."""
+        code = '\n'.join([
+            'import sys',
+            'sys.path.insert(0, sys.argv[1])',
+            'import release',
+            'try:',
+            '    release.check_sections({"entries": [{"name": "Bad Name", "host": "h", "login": 1, "lobby": 2,'
+            ' "match": [3]}]})',
+            'except release.Refused:',
+            '    sys.exit(0)',
+            'sys.exit(1)',
+        ])
+        tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools')
+        done = subprocess.run([sys.executable, '-O', '-c', code, tools], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
 
 class LauncherCheck(unittest.TestCase):
@@ -148,17 +183,60 @@ class LauncherCheck(unittest.TestCase):
         release.check_launcher(self.exe, self.key)
 
     def test_a_launcher_with_the_key_is_taken(self):
-        self.check(b'MZ' + b'0' * 129 + b',' + embedded(self.key) + b'\0' * 8)  # the backup key second
+        self.check(b'MZ' + b'0' * 129 + b',' + embedded(self.key) + b'\0' * 8 + proxy_image())  # the backup key second
 
     def test_a_launcher_without_the_key_is_refused(self):
         with self.assertRaises(ValueError):
-            self.check(b'MZ' + b'\0' * 64)
+            self.check(b'MZ' + b'\0' * 64 + proxy_image())
         with self.assertRaises(ValueError):
-            self.check(b'MZ' + release.public_xy(self.key.public_key()))  # the raw bytes are not the build's setting
+            self.check(b'MZ' + release.public_xy(self.key.public_key()) + proxy_image())  # not the build's setting
 
     def test_a_development_build_is_refused(self):
         with self.assertRaises(ValueError):
-            self.check(b'MZ' + embedded(self.key) + release.NOT_FOR_RELEASE)
+            self.check(b'MZ' + embedded(self.key) + release.NOT_FOR_RELEASE + proxy_image())
+
+    def test_a_launcher_whose_proxy_is_not_signed_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'no Authenticode signature'):
+            self.check(b'MZ' + embedded(self.key) + proxy_image(signed=False))
+        with self.assertRaisesRegex(ValueError, 'no embedded proxy'):
+            self.check(b'MZ' + embedded(self.key))
+
+    def test_the_real_build_carries_its_proxy(self):
+        build = os.environ.get('RESURVARIUM_BUILD', '')
+        exe = os.path.join(build, 'ResurvariumLauncher.exe')
+        if not os.path.isfile(exe):
+            self.skipTest('RESURVARIUM_BUILD is not set (ctest sets it)')
+        with open(exe, 'rb') as file:
+            images = release.embedded_images(file.read())
+        self.assertEqual(len(images), 1, 'one embedded image: the proxy')
+
+    def test_sign_shows_the_changes_and_asks_before_the_passphrase(self):
+        key_path = os.path.join(self.folder.name, 'keys', 'release_key.pem')
+        with with_passphrase():
+            release.keygen(key_path)
+            key = release.load_key(key_path)
+        version = (0xFEEF04BD).to_bytes(4, 'little') + b'\0' * 4 + (1 << 16 | 3).to_bytes(4, 'little') + b'\0' * 8
+        write(self.exe, b'MZ' + version + embedded(key) + proxy_image())
+        package = dict(id='resurvarium-1', version=2, size=10, sha256='a' * 64, url='https://example.org/patches/p.db')
+        manifest = dict(game=dict(build='0.69d', exe_sha256='0' * 64, packages=[package]))
+        current = release.make_manifest(manifest, self.exe, 'https://example.org/l-1.3.0.exe', key, sequence=5)
+        current['game']['packages'] = [dict(package, sha256='b' * 64)]  # as a panel could have saved it
+        path = os.path.join(self.folder.name, 'launcher.json')
+        with open(path, 'w', encoding='utf-8') as file:
+            json.dump(current, file)
+        argv = ['release.py', 'sign', '--key', key_path, '--manifest', path, '--launcher-exe', self.exe,
+                '--launcher-url', 'https://example.org/l-1.3.0.exe', '--out', path + '.new']
+        shown = []
+        with mock.patch.object(sys, 'argv', argv), mock.patch('builtins.input', return_value='n'), \
+                mock.patch('builtins.print', side_effect=lambda *parts, **_: shown.append(' '.join(map(str, parts)))), \
+                mock.patch.object(release, 'load_key', side_effect=AssertionError('asked for the passphrase')), \
+                self.assertRaises(SystemExit):
+            release.main()
+        self.assertFalse(os.path.exists(path + '.new'), 'nothing signed')
+        listing = '\n'.join(shown)
+        self.assertIn('packages:', listing)
+        self.assertIn('b' * 64, listing)
+        self.assertNotIn('launcher_url', listing)  # unchanged values are not listed
 
     def test_keygen_prints_what_the_build_takes(self):
         path = os.path.join(self.folder.name, 'keys', 'release_key.pem')

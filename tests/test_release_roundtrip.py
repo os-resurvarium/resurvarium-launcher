@@ -227,6 +227,17 @@ class RoundTrip(unittest.TestCase):
         third = release.amend_manifest(second, TEST_KEY, sequence=new['sequence'] + 1)
         self.assertEqual([switch['name'] for switch in json.loads(third['signed'])['features_off']], ['window'])
 
+    def test_amend_keeps_the_signed_packages_unless_told(self):
+        first = self.signed()
+        first['game']['packages'] = [dict(PACKAGE, sha256='b' * 64)]  # the unsigned copy, as a panel could save it
+        kept = json.loads(release.amend_manifest(first, TEST_KEY)['signed'])
+        self.assertEqual(kept['packages'], [PACKAGE])
+        taken = json.loads(release.amend_manifest(first, TEST_KEY, packages=True)['signed'])
+        self.assertEqual(taken['packages'][0]['sha256'], 'b' * 64)
+        lines = release.changes(first['signed'], taken)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith('packages:'))
+
     def test_sections_come_from_a_file_and_replace_the_manifests(self):
         self.manifest['entries'] = [LOW]
         path = os.path.join(self.folder.name, 'sections.json')
@@ -247,7 +258,7 @@ class RoundTrip(unittest.TestCase):
                     dict(features_off=[dict(name='Bad Name')]), dict(features_off=[{'name': 'x', 'from': 'soon'}])):
             self.manifest.update(entries=[], check={}, features_off=[])
             self.manifest.update(bad)
-            with self.assertRaises((AssertionError, KeyError), msg=bad):
+            with self.assertRaises((release.Refused, KeyError), msg=bad):
                 self.signed()
 
     def test_format_2_with_a_file_list_is_accepted(self):

@@ -91,7 +91,9 @@ std::string command(const std::string& name, const std::string& rest) {
 bool connect() {
     for (int index = 0; index < 10 && pipe == INVALID_HANDLE_VALUE; index++) {
         std::wstring name = L"\\\\.\\pipe\\discord-ipc-" + std::to_wstring(index);
-        pipe = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        // identification only: a program posing as Discord's pipe server cannot act as this user
+        pipe = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                           SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
     }
     if (pipe == INVALID_HANDLE_VALUE) {
         note("Discord is not running (no discord-ipc pipe)");

@@ -148,6 +148,17 @@ expect(!page.node('modal').classList.contains('hidden') && page.node('modal_yes'
 page.node('modal_no').onclick();
 expect(page.sent.at(-1).cmd === 'move_confirm', 'closing a refusal (nothing was planned) sends nothing');
 
+// a Discord Join asks first: Start sends the confirmation, Cancel the refusal, nothing before either
+const joinBefore = page.sent.length;
+page.send({type: 'join_ask'});
+expect(!page.node('modal').classList.contains('hidden') && page.text('modal_yes') === page.texts.en.join_yes &&
+       page.sent.length === joinBefore, 'a Join is asked first and nothing is sent yet');
+page.node('modal_no').onclick();
+expect(page.sent.at(-1).cmd === 'join_cancel', 'Cancel refuses it');
+page.send({type: 'join_ask'});
+page.node('modal_yes').onclick();
+expect(page.sent.at(-1).cmd === 'join_confirm' && page.sent.length === joinBefore + 2, 'Start confirms it, once');
+
 // a server's answer is text the page parses: whatever it holds, it never becomes a message of its own
 const sentBefore = page.sent.length;
 page.send({type: 'server', data: '{"x":1},"type":"move_plan","to":"D:\\","refusal":""'});
