@@ -31,12 +31,22 @@ export function playCommand(phase) {
   return PLAY_COMMANDS[phase] || '';
 }
 
+// What the last check compared, said as it was: every game file against a signed list (now, or a list kept from
+// the last time the server answered), or only the game program, with the reason no list was used.
+function readyKeys(state) {
+  const verified = state.verified || {level: 'partial', reason: 'offline'};
+  if (verified.level !== 'full') {
+    return ['checked_partial', 'checked_partial_' + (verified.reason || 'offline')];
+  }
+  return [verified.online ? 'checked_full' : 'checked_full_kept', ''];
+}
+
 function statusKeys(state) {
   const setup = state.setup || {};
   switch (state.phase) {
     case 'no_game': return ['no_game', 'no_game_detail'];
     case 'wrong_build': return ['wrong_build', 'wrong_build_detail'];
-    case 'ready': return [state.update.checked_online ? 'up_to_date' : 'up_to_date_offline', ''];
+    case 'ready': return readyKeys(state);
     case 'starting': return ['running', 'starting_detail'];
     case 'running': return ['running', ''];
     case 'stuck': return ['stuck', 'stuck_detail'];
@@ -53,10 +63,14 @@ export function statusLines(state, language) {
   // links need only the downloads on this drive; a copy needs the whole game too
   const size = formatBytes(setup.linked ? setup.download_bytes : setup.copy_bytes + setup.download_bytes, language);
   const free = setup.free_bytes >= 0 ? formatBytes(setup.free_bytes, language) : '?';
-  const title = translate(language, titleKey, {p: 0});
+  const checked = (state.verified || {}).checked;
+  const date = checked ? new Date(checked * 1000).toLocaleDateString(language) : '?';
+  const title = translate(language, titleKey, {p: 0, date});
   const warn = Boolean(state.problem) && PROBLEM_PHASES.includes(state.phase);
   if (warn) {
-    return {title, detail: translate(language, 'problem_' + state.problem, {size, free}), warn};
+    const about = state.problem_info || {};
+    const values = {size, free, n: about.count, file: about.file, folder: (state.game || {}).source};
+    return {title, detail: translate(language, 'problem_' + state.problem, values), warn};
   }
   const detail = detailKey ? translate(language, detailKey, {n: setup.files + setup.removals, size, free}) : '';
   return {title, detail, warn};

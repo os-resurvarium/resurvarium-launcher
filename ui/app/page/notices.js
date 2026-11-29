@@ -22,14 +22,46 @@ function releaseRows(update) {
   return rows;
 }
 
-// Steam moved or removed the game: the game folder became a full copy.
+// The settings' line about the last connection check.
+export function connectionLine(connection, language) {
+  const result = (connection || {}).result || {};
+  if (!result.known) {
+    return translate(language, 'reach_unknown');
+  }
+  const key = result.problem ? 'reach_' + result.problem : 'reach_ok';
+  const values = {entry: result.entry, ports: result.ports, delay: result.delay, loss: result.loss};
+  // the entries the game does not go through, each with what is blocked on it
+  const others = (result.others || []).map(other => translate(language, 'reach_other', other));
+  return [translate(language, key, values), ...others].join(' ');
+}
+
+// What the connection check found blocked, and what the last start showed that the check did not.
+function connectionRows(state) {
+  const connection = state.connection || {};
+  const result = connection.result || {};
+  const rows = [];
+  if (result.known && result.problem) {
+    rows.push({key: 'reach_' + result.problem, values: {entry: result.entry, ports: result.ports}, warn: true,
+               cmd: 'check_connection', button: 'reach_check'});
+  }
+  if (connection.note === 'lobby_failed') {
+    const switched = Boolean(connection.next) && connection.next !== connection.note_entry;
+    rows.push({key: switched ? 'reach_lobby_failed' : 'reach_lobby_failed_same',
+               values: {entry: connection.note_entry, next: connection.next}, warn: true});
+  } else if (connection.note === 'lobby_failed_all') {
+    rows.push({key: 'reach_lobby_failed_all', warn: true, cmd: 'open_logs', button: 'logs'});
+  }
+  return rows;
+}
+
+// The folder the game folder was set up from moved or is gone.
 function sourceRows(state, language) {
   const source = state.source || {};
   if (!source.moved || state.phase === 'working') {
     return [];
   }
   const values = {to: state.game.source, path: state.game.path, size: formatBytes(source.own_bytes, language)};
-  return [source.rebuild ? {key: 'moved_rebuild', values, cmd: 'rebuild', button: 'rebuild'} : {key: 'steam_gone', values}];
+  return [source.rebuild ? {key: 'moved_rebuild', values, cmd: 'rebuild', button: 'rebuild'} : {key: 'source_gone', values}];
 }
 
 // While the game runs nothing installs.
@@ -37,7 +69,7 @@ export function updateRows(state, language) {
   const update = state.update || {};
   const updating = Boolean((update.launcher || {}).busy || (update.mods || {}).busy);
   const running = state.phase === 'running';
-  const rows = [...releaseRows(update), ...sourceRows(state, language)];
+  const rows = [...releaseRows(update), ...connectionRows(state), ...sourceRows(state, language)];
   return rows.map(row => {
     const waits = row.cmd && running ? ' ' + translate(language, 'upd_after_game') : '';
     return {

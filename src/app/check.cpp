@@ -8,17 +8,21 @@
 #include "../common.h"
 #include "../core.h"
 #include "account.h"
+#include "disk.h"
 #include "app_state.h"
 #include "game.h"
 #include "jobs.h"
 #include "json.h"
+#include "kept.h"
 #include "net.h"
+#include "network.h"
 #include "owned.h"
 #include "patches.h"
 #include "play.h"
 #include "prepare.h"
 #include "resources.h"
 #include "ui_bridge.h"
+#include "version.h"
 #include "window.h"
 
 namespace fs = std::filesystem;
@@ -45,6 +49,12 @@ struct Found {
     bool mods_update = false;
     std::string patch_problem;
     std::string patch_note;
+    std::vector<entries::Entry> entries;  // the release's ways into the server
+    entries::Policy policy;
+    bool probe_answered = false;         // the server said whether its ports answer the connection check ...
+    bool probe = false;                  // ... and what it said (no answer: what it said last)
+    reach::Report reach;                 // this check's measurement, the last one when it is still fresh, or none
+    bool reach_ran = false;
 };
 
 namespace {
@@ -68,6 +78,10 @@ struct Inputs {
     std::shared_ptr<archive::Index> previous_index;
     fs::path previous_index_folder;
     HWND window = nullptr;
+    entries::Choice choice;         // launcher.cfg's `server =` and `entry =`
+    bool reach_probe = false;       // what the server last said about its probe
+    bool reach_again = false;       // "Check connection", or the last game's lobby did not open: measure whatever its age
+    reach::Report reach;            // the last measurement
 };
 
 // A folder of ours whose source is gone (Steam's copy uninstalled) still plays from its own files.
@@ -123,9 +137,12 @@ void prepare_start(const Inputs& inputs, Found& found) {
         }
     }
     found.config = inputs.config;
+    // the release's kill switch: read from the list that verified now, or from the last one this PC kept
+    found.config.features_off = found.release.valid ? release::features_off(found.release.body, LAUNCHER_VERSION)
+                                                    : inputs.config.features_off;
     bool complete = found.listed && found.pending.files == 0 && found.pending.removals == 0;
     found.config.release = complete ? found.release.sequence : inputs.installed_release;
-    bool verified_now = found.release.valid && !inputs.before_play;
+    bool verified_now = found.release.valid && !found.release.kept && !inputs.before_play;
     found.config.checked = verified_now ? static_cast<long long>(time(nullptr)) : inputs.checked;
     fs::path proof = settings::data_folder() / L"selftest.txt";
     found.outcome = prepare::runtime(found.folder, found.config, packages, resources::proxy_sha256(), proof);
@@ -136,11 +153,39 @@ void prepare_start(const Inputs& inputs, Found& found) {
     }
 }
 
-void work(const Inputs& inputs) {
-    auto* found = new Found();
-    found->server = inputs.before_play ? inputs.server : fetch_server(inputs.site, inputs.language);
-    // verified again before Play too (no network): a refused release keeps its reason for the log
-    found->release = release::verify(found->server, inputs.newest_seen);
+// The release the check works with: the server's when it verifies (and it is kept), else the last one this PC kept.
+release::Release usable_release(const std::string& server_json, long long newest_seen) {
+    release::Release fresh = release::verify(server_json, newest_seen);
+    if (fresh.valid) {
+        kept::write(server_json);
+        return fresh;
+    }
+    release::Release last = release::verify(kept::read(), newest_seen);
+    if (!last.valid) {
+        return fresh;  // with its reason for the log
+    }
+    last.kept = true;
+    last.why = fresh.why;  // why the server's own was not taken: shown once in the log
+    last.detail = fresh.detail;
+    return last;
+}
+
+// Whether the entries are measured now: the server must answer the probe (a server without it would look blocked),
+// and the last measurement must be too old, from another network or of other entries.
+bool measure_now(const Inputs& inputs, const Found& found, const std::string& network_now) {
+    if (!reach::wanted(found.entries, found.probe, entries::custom_server(inputs.choice, found.entries))) {
+        return false;
+    }
+    bool same_entries = inputs.reach.entries.size() == found.entries.size();
+    for (size_t index = 0; same_entries && index < found.entries.size(); index++) {
+        same_entries = entries::server_of(inputs.reach.entries[index].entry) == entries::server_of(found.entries[index]);
+    }
+    long long now = static_cast<long long>(time(nullptr));
+    return inputs.reach_again || !same_entries || !reach::fresh(inputs.reach, found.policy, now, network_now);
+}
+
+// The folder's part of the check: where the game is, what it lacks, and the runtime's proof.
+void work_on_folder(const Inputs& inputs, Found* found) {
     locate(inputs, *found);
     if (!found->folder.empty()) {
         inspect_folder(inputs, *found);
@@ -155,6 +200,35 @@ void work(const Inputs& inputs) {
         if (complete && found->build_ok && !found->stuck && found->problem.empty()) {
             prepare_start(inputs, *found);
         }
+    }
+}
+
+void work(const Inputs& inputs) {
+    auto* found = new Found();
+    found->server = inputs.before_play ? inputs.server : fetch_server(inputs.site, inputs.language);
+    // verified again before Play too (no network): a refused release keeps its reason for the log
+    found->release = usable_release(found->server, inputs.newest_seen);
+    if (found->release.valid) {
+        found->entries = entries::listed(found->release.body);
+        found->policy = entries::policy(found->release.body);
+    }
+    long long probe = json::int_field(found->server, "reach_probe", -1);
+    found->probe_answered = probe >= 0;
+    found->probe = found->probe_answered ? probe >= 1 : inputs.reach_probe;
+    std::string network_now = network::current();
+    std::thread measuring;  // beside the folder's check: it costs the start no time of its own
+    if (measure_now(inputs, *found, network_now)) {
+        measuring = std::thread([found, network_now] {
+            found->reach = reach::check(found->entries, found->policy);
+            found->reach.network = network_now;
+            found->reach_ran = true;
+        });
+    } else if (!found->entries.empty() && found->probe) {
+        found->reach = inputs.reach;
+    }
+    work_on_folder(inputs, found);
+    if (measuring.joinable()) {
+        measuring.join();
     }
     deliver(inputs.window, WM_APP_CHECKED, found);
 }
@@ -178,6 +252,38 @@ std::string phase_of(const Found& found) {
     }
     const update::Pending& pending = found.pending;
     return pending.files > 0 || pending.removals > 0 || pending.record_stale ? "update" : "ready";
+}
+
+// The measurement becomes the launcher's: the entry the next start goes through, the log's line and its table.
+void take_connection(const Found& found) {
+    app.entries = found.entries;
+    app.check_policy = found.policy;
+    if (found.probe_answered && app.settings.reach_probe != found.probe) {
+        app.settings.reach_probe = found.probe;
+        settings::save(app.settings);
+    }
+    long long now = static_cast<long long>(time(nullptr));
+    reach::Trouble counted = reach::current_trouble(app.trouble, app.check_policy, now, found.reach.network);
+    if (reach::all_in_trouble(found.reach, counted.entries)) {
+        // every usable entry had its one try: back to the list's order, and the page says so
+        log_line("connection: the game's lobby did not open through any entry although the check passes for each");
+        app.connection_note = "lobby_failed_all";
+        app.trouble = reach::Trouble();
+        counted = reach::Trouble();
+        app.settings.lobby_trouble.clear();
+        settings::save(app.settings);
+    }
+    app.reach = found.reach;
+    app.reach_chosen = reach::choose(app.reach, app.check_policy, fixed_entry(), counted.entries);
+    if (!found.reach_ran) {
+        return;
+    }
+    std::string code = reach::problem(app.reach, app.reach_chosen, !found.server.empty());
+    log_line("connection check: " + reach::summary(app.reach, app.reach_chosen) +
+             (code.empty() ? "" : "; problem " + code + " (" +
+                                      reach::blocked_ports(app.reach.entries[app.reach_chosen], code) + ")"));
+    fs::path file = settings::data_folder() / L"session" / L"connection.txt";
+    disk::write_whole(file, reach::table(app.reach, app.reach_chosen));
 }
 
 void log_outcome(const Found& found) {
@@ -229,6 +335,11 @@ void start(bool install_mods) {
     inputs.previous_index = app.index;
     inputs.previous_index_folder = app.index_folder;
     inputs.window = app.window;
+    inputs.choice = connection_choice();
+    inputs.reach_probe = app.settings.reach_probe;
+    inputs.reach_again = app.check_connection;
+    inputs.reach = app.reach;
+    app.check_connection = false;
     std::thread([inputs] { work(inputs); }).detach();
 }
 
@@ -243,6 +354,13 @@ void apply(Found* found) {
     if (!found->problem.empty()) {
         app.problem = found->problem;  // a job's failure stays shown until the next job or start
     }
+    app.verified = found->listed ? "full" : "partial";
+    bool own_release = found->release.valid && !found->release.kept;  // the server's, verified now
+    app.verified_reason = found->listed                      ? ""
+                          : found->server.empty()            ? "offline"
+                          : !own_release                     ? "refused"
+                          : found->release.files_url.empty() ? "no_list"
+                                                             : "list_failed";
     app.index = found->index;
     app.index_folder = found->index ? (found->pending.claimed ? found->folder : found->source) : fs::path();
     if (!app.game) {  // a game started meanwhile keeps what it started with
@@ -257,6 +375,7 @@ void apply(Found* found) {
     }
     app.installing_mods = false;
     take_release(found->release, found->server);
+    take_connection(*found);
     log_outcome(*found);
     app.checked_online = !found->server.empty();
     if (app.checked_online) {

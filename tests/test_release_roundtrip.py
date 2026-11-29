@@ -26,6 +26,8 @@ PACKAGE = dict(id='resurvarium-1', version=2, size=10768775,
                sha256='e2ebf09256b8ec1bea412bf919aca37689f7b4769e57ee288a86332f2c661421',
                url='https://example.org/patches/resurvarium-1-2.db')
 EXE_SHA256 = '1e1ae04dc981fc4f5734c56559fb0f2e0e74c787bcc53ebbfdc233f440d65448'
+MAIN = dict(name='main', host='play.example.org', login=65000, lobby=65001, match=[65002, 65004])
+LOW = dict(name='low', host='play.example.org', login=27015, lobby=27016, match=[27017, 27019])
 SEQUENCE = 100
 
 
@@ -140,6 +142,96 @@ class RoundTrip(unittest.TestCase):
         lines = self.check(self.signed_text(self.changed_body(launcher_url='http://example.org/l.exe')))
         self.assertRefused(lines, 'malformed')
         self.assertIn('launcher_url', lines[0])
+
+    def with_sections(self):
+        self.manifest['entries'] = [MAIN, LOW]
+        self.manifest['check'] = dict(timeout_ms=900, valid_minutes=30)
+        self.manifest['features_off'] = [dict(name='victory_banner'), {'name': 'old_only', 'to': '1.2.1'}]
+
+    def test_entries_check_values_and_feature_switches_reach_the_launcher(self):
+        self.with_sections()
+        signed = self.signed()
+        lines = self.check(signed)
+        self.assertEqual(lines[:2], [f'valid sequence {SEQUENCE} launcher 1.2.3 exe {EXE_SHA256}', package_line(PACKAGE)])
+        self.assertEqual(lines[2:], ['entry main play.example.org 65000 65001 65002,65004',
+                                     'entry low play.example.org 27015 27016 27017,27019',
+                                     'check 900 4 2 1200 30',
+                                     'feature_off victory_banner', 'feature_off old_only'])
+        body = signed['signed']
+        self.assertLess(body.find('"packages"'), body.find('"entries_format"'))  # where older launchers stop reading
+        self.assertEqual(json.loads(body)['entries_format'], 1)
+        self.assertEqual(signed['entries'], [MAIN, LOW])  # kept beside the signed text for the next sign or amend
+
+    def test_a_feature_switch_holds_for_its_launcher_versions_only(self):
+        self.with_sections()
+        path = os.path.join(self.folder.name, 'launcher.json')
+        with open(path, 'w', encoding='utf-8', newline='\n') as file:
+            json.dump(self.signed(), file)
+        environment = dict(os.environ, RELEASE_CHECK_LAUNCHER='1.2.2')
+        done = subprocess.run([CHECK, path, '0', TEST_PUBLIC], capture_output=True, text=True, timeout=30, env=environment)
+        switched = [line for line in done.stdout.splitlines() if line.startswith('feature_off')]
+        self.assertEqual(switched, ['feature_off victory_banner'])
+
+    def test_a_release_without_the_sections_reads_as_before(self):
+        self.assertNotIn('entries', self.signed()['signed'])
+        self.assertEqual(len(self.check(self.signed())), 2)  # the release line and the package: nothing else
+
+    def test_entries_of_another_format_are_not_read(self):
+        self.with_sections()
+        text = self.changed_body(entries_format=2)
+        lines = self.check(self.signed_text(text))
+        self.assertTrue(lines[0].startswith('valid'))  # the release still installs and updates
+        self.assertFalse([line for line in lines if line.startswith('entry')])
+
+    def test_an_unsound_entry_is_left_out_and_the_rest_is_read(self):
+        self.with_sections()
+        body = json.loads(self.signed()['signed'])
+        body['entries'][0]['host'] = 'play.example.org -evil=1'  # it would reach the game's command line
+        lines = self.check(self.signed_text(json.dumps(body, separators=(',', ':'))))
+        self.assertEqual([line for line in lines if line.startswith('entry')],
+                         ['entry low play.example.org 27015 27016 27017,27019'])
+
+    def test_amend_signs_the_same_launcher_with_new_switches_and_a_higher_sequence(self):
+        first = self.signed()
+        self.assertEqual(self.check(first, newest_seen=SEQUENCE)[2:], [])
+        release.switch_feature(first, 'victory_banner')
+        release.switch_feature(first, 'window', '1.2.2', '1.2.9')
+        first['entries'] = [MAIN]
+        second = release.amend_manifest(first, TEST_KEY)
+        old, new = json.loads(first['signed']), json.loads(second['signed'])
+        self.assertGreater(new['sequence'], old['sequence'])
+        for key in ('format', 'launcher_version', 'launcher_url', 'launcher_size', 'launcher_sha256', 'exe_sha256'):
+            self.assertEqual(new[key], old[key], key)
+        lines = self.check(second, newest_seen=SEQUENCE)  # a launcher that has the first takes the second
+        self.assertIn('feature_off victory_banner', lines)
+        self.assertIn('entry main play.example.org 65000 65001 65002,65004', lines)
+        self.assertRefused(self.check(first, newest_seen=new['sequence']), 'rollback')  # and never goes back
+        release.switch_feature(second, 'victory_banner', on=True)
+        third = release.amend_manifest(second, TEST_KEY, sequence=new['sequence'] + 1)
+        self.assertEqual([switch['name'] for switch in json.loads(third['signed'])['features_off']], ['window'])
+
+    def test_sections_come_from_a_file_and_replace_the_manifests(self):
+        self.manifest['entries'] = [LOW]
+        path = os.path.join(self.folder.name, 'sections.json')
+        with open(path, 'w', encoding='utf-8') as file:
+            json.dump(dict(entries=[MAIN, LOW], check=dict(timeout_ms=900), features_off=[]), file)
+        release.take_sections(self.manifest, path)
+        lines = self.check(self.signed())
+        self.assertEqual([line.split()[1] for line in lines if line.startswith('entry')], ['main', 'low'])
+        self.assertNotIn('features_off', self.signed()['signed'])  # an empty list is left out of the signed text
+        with open(path, 'w', encoding='utf-8') as file:
+            json.dump(dict(launcher='9.9.9'), file)
+        with self.assertRaises(ValueError):
+            release.take_sections(self.manifest, path)  # nothing but the three sections comes from this file
+
+    def test_the_signing_tool_refuses_unsound_sections(self):
+        for bad in (dict(entries=[dict(MAIN, login=0)]), dict(entries=[dict(MAIN, host='a b')]),
+                    dict(entries=[MAIN, MAIN]), dict(check=dict(pings=99)), dict(check=dict(unknown=1)),
+                    dict(features_off=[dict(name='Bad Name')]), dict(features_off=[{'name': 'x', 'from': 'soon'}])):
+            self.manifest.update(entries=[], check={}, features_off=[])
+            self.manifest.update(bad)
+            with self.assertRaises((AssertionError, KeyError), msg=bad):
+                self.signed()
 
     def test_format_2_with_a_file_list_is_accepted(self):
         text = self.changed_body(format=2, files_url='https://example.org/game/' + 'a' * 64, files_size=1000,

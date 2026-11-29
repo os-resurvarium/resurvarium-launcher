@@ -139,7 +139,8 @@ img[data-icon]:not([src]) { display: none; }  /* no game files: no icon */
 .dock { position: relative; display: flex; align-items: center; gap: 18px; min-height: 112px; padding: 0 22px 6px;
   border-top: 1px solid var(--line); background: linear-gradient(180deg, rgba(27,24,19,.92), rgba(16,14,11,.98)); }
 .progress { flex: 1; min-width: 0; }
-.updates { display: grid; gap: 6px; margin: 8px 0 10px; }
+/* several notices at once scroll inside their box: the stage above keeps its room */
+.updates { display: grid; gap: 6px; margin: 8px 0 10px; max-height: 132px; overflow-y: auto; }
 .upd { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 6px 10px;
   border-left: 3px solid var(--amber); background: rgba(224,160,51,.12); font-size: 13px; }
 .upd.warn { border-left-color: var(--rust); background: rgba(180,80,40,.14); }
@@ -180,7 +181,12 @@ img[data-icon]:not([src]) { display: none; }  /* no game files: no icon */
 .drawer_in { width: 420px; height: 100%; padding: 22px 24px; display: flex; flex-direction: column; gap: 18px;
   background: var(--soot); border-left: 1px solid var(--line); animation: slide .18s ease-out; }
 @keyframes slide { from { transform: translateX(30px); opacity: 0; } }
-.drawer_head { display: flex; align-items: center; justify-content: space-between; }
+.drawer_head { flex: none; display: flex; align-items: center; justify-content: space-between; }
+/* the head and its close button stay; everything below scrolls when it is taller than the window (any language) */
+.drawer_body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 18px; overflow-y: auto;
+  margin-right: -12px; padding-right: 12px; }
+.drawer_body > * { flex: none; }
+.field .row select { flex: 1; min-width: 0; }
 .drawer h2, .modal h2 { font: 22px var(--head); }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > span { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--amber); }
@@ -195,10 +201,12 @@ img[data-icon]:not([src]) { display: none; }  /* no game files: no icon */
 .btn { padding: 9px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); font-size: 13px; letter-spacing: 1px; }
 .btn:hover, .btn:focus-visible { border-color: var(--amber); }
 .btn.main { background: var(--amber); border-color: var(--amber); color: #1a1209; font-weight: 700; }
-.fine { margin-top: auto; font-size: 12px; color: var(--ash); }
+.fine { margin-top: auto; font-size: 12px; color: var(--ash); overflow-wrap: anywhere; }
 .modal { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8,7,5,.7); z-index: 9; }
 .modal_in { width: 440px; padding: 24px; display: flex; flex-direction: column; gap: 14px; background: var(--soot);
   border: 1px solid var(--line); border-top: 3px solid var(--amber); border-radius: 6px; }
+.modal_in { max-height: calc(100% - 40px); overflow-y: auto; }
 .modal_in p { color: var(--ash); }
+.gate_in { max-height: 100%; overflow-y: auto; }
 .modal .actions { justify-content: flex-end; }
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }

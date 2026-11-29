@@ -53,15 +53,20 @@ bool launcher_update_available() {
 }
 
 void take_release(const release::Release& found, const std::string& server_json) {
-    if (!found.valid) {
+    // the server's own release was not taken: none usable at all, or the last accepted one stands in for it
+    if (!found.valid || found.kept) {
         std::string refusal = found.why + ": " + found.detail;
         if (!server_json.empty() && refusal != app.release_refused) {  // no answer is no refusal
-            log_line("launcher.json: signed release refused (" + refusal + ")");
+            log_line("launcher.json: signed release refused (" + refusal + ")" +
+                     (found.kept ? "; the last accepted release stays in force" : ""));
             app.release_refused = refusal;
         }
+    } else {
+        app.release_refused.clear();
+    }
+    if (!found.valid) {
         return;
     }
-    app.release_refused.clear();
     bool newer_version = found.launcher_version != app.release.launcher_version;
     app.release = found;
     if (found.sequence > app.settings.release_sequence) {
@@ -87,6 +92,12 @@ std::string state_json() {
                            ",\"busy\":" + flag(app.updating_launcher) + "}";
     std::string mods = "{\"available\":" + std::string(flag(app.mods_update && app.settings.visual_patch)) +
                        ",\"busy\":" + flag(app.installing_mods) + "}";
+    std::string verified = "{\"level\":" + json::quote(app.verified) + ",\"reason\":" +
+                           json::quote(app.verified_reason) + ",\"online\":" +
+                           flag(app.checked_online && !app.release.kept) + ",\"checked\":" +
+                           std::to_string(app.settings.checked) + "}";
+    std::string about = "{\"count\":" + std::to_string(app.problem_count) + ",\"file\":" +
+                        json::quote(app.problem_subject) + "}";
     std::string update = "{\"checked_online\":" + std::string(flag(app.checked_online)) +
                          ",\"signed\":" + flag(app.release.valid) + ",\"launcher\":" + launcher +
                          ",\"mods\":" + mods + ",\"error\":" + json::quote(app.update_error) + "}";
@@ -105,12 +116,53 @@ std::string state_json() {
            json::quote(app.phase) + ",\"problem\":" + json::quote(app.problem) + ",\"job\":" + json::quote(app.job) +
            ",\"game\":" + game + ",\"setup\":" + setup + ",\"update\":" + update + ",\"settings\":" + options +
            ",\"patch\":" + patch + ",\"links\":" + links + ",\"source\":" + moved +
+           ",\"connection\":" + connection_json() + ",\"verified\":" + verified + ",\"problem_info\":" + about +
            ",\"art\":" + flag(app.index && !app.index->empty()) + "}";
+}
+
+entries::Choice connection_choice() {
+    entries::Choice choice;
+    choice.server = app.settings.server;
+    choice.default_server = DEFAULT_SERVER;
+    choice.entry = app.settings.entry;
+    return choice;
+}
+
+// The connection check's choice, or empty when no check ran (no entries, or a server that answers none).
+std::string measured_entry() {
+    bool measured = app.reach_chosen >= 0 && app.reach_chosen < static_cast<int>(app.reach.entries.size());
+    return measured ? app.reach.entries[app.reach_chosen].entry.name : std::string();
+}
+
+std::string fixed_entry() {
+    return entries::fixed_entry(connection_choice(), app.entries);
+}
+
+std::string play_entry() {
+    return entries::start_entry(connection_choice(), app.entries, measured_entry());
+}
+
+std::string play_server() {
+    return entries::start_server(connection_choice(), app.entries, measured_entry());
+}
+
+std::string connection_json() {
+    std::string names;
+    for (const entries::Entry& entry : app.entries) {
+        names += (names.empty() ? "" : ",") + json::quote(entry.name);
+    }
+    bool custom = entries::custom_server(connection_choice(), app.entries);
+    std::string fixed = fixed_entry();
+    std::string next = play_entry();
+    return "{\"names\":[" + names + "],\"setting\":" + json::quote(fixed.empty() ? "auto" : fixed) +
+           ",\"custom\":" + flag(custom) + ",\"note\":" + json::quote(app.connection_note) +
+           ",\"note_entry\":" + json::quote(app.note_entry) + ",\"next\":" + json::quote(next) +
+           ",\"result\":" + reach::to_json(app.reach, app.reach_chosen, app.checked_online) + "}";
 }
 
 runtime_files::Config start_config() {
     runtime_files::Config config;
-    config.server = app.settings.server;
+    config.server = play_server();
     bool automatic = app.settings.voice == "auto" || app.settings.voice.empty();
     config.localization = automatic ? core::language_of(app.source / L"launcher.cfg") : app.settings.voice;
     wchar_t exe[MAX_PATH * 4] = {};
@@ -119,6 +171,7 @@ runtime_files::Config start_config() {
     config.log = settings::data_folder() / L"session" / L"hook.log";
     config.release = app.settings.installed_release;
     config.checked = app.settings.checked;
+    config.features_off = app.runtime.features_off;  // what the last check read from the release
     return config;
 }
 

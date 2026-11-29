@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {patchNote, updateRows} from '../../ui/app/page/notices.js';
+import {TEXTS} from '../../ui/app/page/i18n.js';
+import {connectionLine, patchNote, updateRows} from '../../ui/app/page/notices.js';
 import {currentView, nextProgress, playButton, playCommand, progressBar, progressLines, stageChanged, startsNewRun,
         statusLines} from '../../ui/app/page/phases.js';
 
@@ -44,15 +45,73 @@ test('Play sends the phase\'s command; a stuck game asks first', () => {
 test('the status line names the setup\'s size and the free space', () => {
   assert.deepEqual(statusLines(state('setup'), 'en'), {
     title: 'Ready to set up the game',
-    detail: 'The launcher copies your Steam copy into its own game folder on another drive: 23 GB (10 GB free there).',
+    detail: 'The launcher copies your game files into its own game folder on another drive: 23 GB (10 GB free there).',
     warn: false,
   });
   const linked = state('setup', {setup: {files: 3, removals: 0, download_bytes: 0, free_bytes: -1, linked: true}});
-  assert.equal(statusLines(linked, 'en').detail, 'The launcher builds its own game folder from your Steam copy: ' +
+  assert.equal(statusLines(linked, 'en').detail, 'The launcher builds its own game folder from your game files: ' +
                'hard links, no extra space.');
-  assert.equal(statusLines(state('update'), 'en').detail, '4 files to update from your Steam copy.');
-  assert.equal(statusLines(state('ready', {update: {checked_online: false}}), 'en').title,
-               'Game checked (server not reachable)');
+  assert.equal(statusLines(state('update'), 'en').detail, '4 files to update from your game files.');
+});
+
+test('a ready game says what the check compared, never more', () => {
+  const full = state('ready', {verified: {level: 'full', reason: '', online: true, checked: 1764000000}});
+  assert.deepEqual(statusLines(full, 'en'), {title: 'Game files verified', detail: '', warn: false});
+  const kept = state('ready', {verified: {level: 'full', reason: '', online: false, checked: 1764000000}});
+  const date = new Date(1764000000 * 1000).toLocaleDateString('en');
+  assert.equal(statusLines(kept, 'en').title,
+               `Game files verified against the file list checked on ${date} (server not reachable)`);
+  for (const reason of ['offline', 'no_list', 'refused', 'list_failed']) {
+    const partial = statusLines(state('ready', {verified: {level: 'partial', reason, online: false, checked: 0}}), 'en');
+    assert.equal(partial.title, 'Only the game program was checked');
+    assert.ok(partial.detail.includes('not compared') && !partial.detail.includes('{'), partial.detail);
+  }
+  // a state without the field (an older native side) claims the least
+  assert.equal(statusLines(state('ready'), 'en').title, 'Only the game program was checked');
+});
+
+test('game files that do not verify are counted and the first is named, with the folder they are missing in', () => {
+  const failed = state('update', {problem: 'game_files', problem_info: {count: 3, file: 'game/resources.00.db'}});
+  const detail = statusLines(failed, 'en').detail;
+  assert.equal(detail, '3 game files are missing or different in C:\\Steam\\Survarium (the first: ' +
+               'game/resources.00.db). Choose a complete game folder to repair from (Settings, Game files), then ' +
+               'try again.');
+});
+
+test('the texts name folders and files, never a store', () => {
+  for (const language of ['en', 'ru', 'uk']) {
+    for (const [key, text] of Object.entries(TEXTS[language])) {
+      assert.ok(!/steam/i.test(text), `${language} ${key}: ${text}`);
+    }
+  }
+});
+
+test('the connection: what is blocked is named with its ports, and a start whose lobby did not open is said', () => {
+  const result = {known: true, entry: 'main', problem: 'match', ports: 'UDP 65002, 65004', loss: 0, delay: 30};
+  const blocked = state('ready', {connection: {names: ['main', 'low'], setting: 'auto', result, note: '', next: 'main'}});
+  const [row] = updateRows(blocked, 'en');
+  assert.ok(row.warn && row.text.includes('UDP 65002, 65004') && !row.text.includes('{'), row.text);
+  assert.deepEqual(row.action, {cmd: 'check_connection', label: 'Check connection', disabled: false});
+  const fine = {known: true, entry: 'low', problem: '', ports: '', loss: 0, delay: 31};
+  assert.deepEqual(updateRows(state('ready', {connection: {names: ['main', 'low'], result: fine}}), 'en'), []);
+  assert.equal(connectionLine({result: fine}, 'en'), 'Server reachable through "low": 31 ms, 0% loss.');
+  assert.equal(connectionLine({result: {...fine, others: [{entry: 'main', ports: 'UDP 65001'}]}}, 'en'),
+               'Server reachable through "low": 31 ms, 0% loss. "main" is blocked on your connection: UDP 65001.');
+  assert.equal(connectionLine({result: {known: false}}, 'en'), 'Not checked yet.');
+  assert.equal(connectionLine(undefined, 'en'), 'Not checked yet.');
+  const failed = {names: ['main', 'low'], result: fine, note: 'lobby_failed', note_entry: 'main', next: 'low'};
+  const [switched] = updateRows(state('ready', {connection: failed}), 'en');
+  assert.ok(switched.text.includes('"main"') && switched.text.includes('"low"') && switched.action === null, switched.text);
+  const same = updateRows(state('ready', {connection: {...failed, next: 'main'}}), 'en')[0];
+  assert.ok(same.text.includes('send us the logs'), same.text);
+  const all = updateRows(state('ready', {connection: {...failed, note: 'lobby_failed_all'}}), 'en')[0];
+  assert.deepEqual(all.action, {cmd: 'open_logs', label: 'Open logs folder', disabled: false});
+  for (const language of ['en', 'ru', 'uk']) {
+    for (const problem of ['tcp', 'lobby', 'match', 'large', 'none', 'down']) {
+      const line = connectionLine({result: {...result, problem}}, language);
+      assert.ok(line.length > 20 && !line.includes('{') && !line.startsWith('reach_'), `${language} ${problem}: ${line}`);
+    }
+  }
 });
 
 test('a failure replaces the detail in the phases that show one, never while a job runs', () => {
@@ -131,12 +190,14 @@ test('the update bar: each update with its button, nothing installs while the ga
   assert.equal(busy[1].action.disabled, true);
 });
 
-test('Steam moved the game: Rebuild where links reach, a notice where Steam\'s copy is gone', () => {
+test('the source folder moved: Rebuild where links reach, a notice without a size where it is gone', () => {
   const moved = state('ready', {source: {moved: true, rebuild: true, own_bytes: 23 * GB}});
   const [row] = updateRows(moved, 'en');
   assert.ok(row.text.includes('23 GB') && row.text.includes('C:\\Steam\\Survarium'), row.text);
   assert.deepEqual(row.action, {cmd: 'rebuild', label: 'Rebuild', disabled: false});
-  assert.equal(updateRows(state('ready', {source: {moved: true, own_bytes: GB}}), 'en')[0].action, null);
+  const gone = updateRows(state('ready', {source: {moved: true, own_bytes: GB}}), 'en')[0];
+  assert.equal(gone.action, null);
+  assert.ok(!/\d/.test(gone.text), 'no size is claimed for a folder whose source is gone: ' + gone.text);
   assert.deepEqual(updateRows(state('working', {source: {moved: true, rebuild: true}}), 'en'), []);
 });
 

@@ -396,7 +396,7 @@ int wmain(int argc, wchar_t** argv) {
 
     std::string exe_hash = sha256_hex(read_file(exe));
     if (exe_hash != KNOWN_EXE_SHA256) {
-        return fail("survarium.exe is not the Steam 0.69d build the patches are made for (sha256 " + exe_hash + ")");
+        return fail("survarium.exe is not the 0.69d build the patches are made for (sha256 " + exe_hash + ")");
     }
     say("game: " + narrow(survarium.wstring()) + " (0.69d, sha256 ok)");
 

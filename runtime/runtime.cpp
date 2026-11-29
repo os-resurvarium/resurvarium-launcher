@@ -30,21 +30,6 @@ bool mount_packages(const Settings& settings) {
     return !mounts::all().empty();
 }
 
-std::vector<bool> install_features(const Start& start) {
-    std::vector<bool> installed;
-    for (const Feature& feature : registered_features()) {
-        bool done = feature.install(start);
-        if (done && feature.deferred) {
-            deferred::add(feature.deferred);
-        }
-        if (!done) {
-            log::line("feature '%s' not installed", feature.name);
-        }
-        installed.push_back(done);
-    }
-    return installed;
-}
-
 }  // namespace
 
 void start(const Settings& settings) {
@@ -64,7 +49,8 @@ void start(const Settings& settings) {
     if (patched && packages) {
         features::package_patches::apply_surface_list();  // big maps come as packages
     }
-    std::vector<bool> installed = install_features(Start{settings, packages, patched, flash::resolve()});
+    Start start{settings, packages, patched, flash::resolve()};
+    std::vector<Installed> installed = install_features(start, registered_features());
     int redirected = (patched && packages) ? mounts::install() : 0;
     log::line("%s: %d file imports hooked, %zu archive(s), %zu feature(s)",
               patched ? "ready" : "NOT PATCHED (the packages are not used)", redirected, mounts::all().size(),

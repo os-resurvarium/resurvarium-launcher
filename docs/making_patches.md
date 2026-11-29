@@ -8,7 +8,7 @@ engineering and names no places in the game's code; finding them is your part.
 
 - **Survarium's assets never go into another game or product.** Patches and packages exist for Survarium only.
 - **No sales of any kind.** Nothing made with this project is sold, and nothing is put behind a payment.
-- **Players use their own Steam copy.** Never ship the game or any of its files; a patch changes the player's own
+- **Players use their own game files.** Never ship the game or any of its files; a patch changes the player's own
   running copy in memory.
 
 ## Code patch or package?
@@ -85,7 +85,7 @@ your own); nothing else needs to know about it.
 - **Fail safe.** When the expected bytes are not there (another build, another patch was first), change nothing,
   log one line and return `false`. The game must start unpatched rather than half patched.
 - **Never write into a game file or a linked file.** The launcher's game folder is built from hard links to the
-  player's Steam copy: a write into one of those files writes into Steam's. Change the game in memory only; keep
+  player's game files: a write into one of those files writes into the player's own. Change the game in memory only; keep
   your own files (settings, logs) in your own folders.
 
 ## runtime.cfg

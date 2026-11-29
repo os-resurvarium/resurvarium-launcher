@@ -27,7 +27,7 @@ set SECONDS=%~2
 if "%SECONDS%"=="" set SECONDS=60
 cmake -G Ninja -S "%HERE%." -B "%HERE%build-fuzz" -DCMAKE_BUILD_TYPE=Release -DRESURVARIUM_FUZZ=ON || exit /b 1
 cmake --build "%HERE%build-fuzz" || exit /b 1
-for %%t in (file_list runtime_settings release) do (
+for %%t in (file_list runtime_settings release sections) do (
     if not exist "%HERE%build-fuzz\corpus_%%t" mkdir "%HERE%build-fuzz\corpus_%%t"
     "%HERE%build-fuzz\%%t_fuzz.exe" -max_total_time=%SECONDS% -max_len=8192 "%HERE%build-fuzz\corpus_%%t" "%HERE%tests\fuzz\seeds\%%t" || exit /b 1
 )

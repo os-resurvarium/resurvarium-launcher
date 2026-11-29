@@ -112,6 +112,22 @@ fs::path local_source(const Request& request, const file_list::Entry& entry, con
     return {};
 }
 
+// What makes a game folder usable is that its files are the release's, by size and hash: the files that are not are
+// named, and the player is told to choose a complete game folder to repair from.
+Result game_files_problem(const fs::path& source, const std::vector<std::string>& paths) {
+    std::string shown;
+    for (size_t index = 0; index < paths.size() && index < 5; index++) {
+        shown += (shown.empty() ? "" : ", ") + paths[index];
+    }
+    std::string more = paths.size() > 5 ? " and " + std::to_string(paths.size() - 5) + " more" : "";
+    Result result = Result::failure("game_files", std::to_string(paths.size()) + " game file(s) are missing or differ from " +
+                                                      "the release's in " + core::narrow(source.wstring()) + ": " + shown +
+                                                      more);
+    result.count = static_cast<int>(paths.size());
+    result.subject = paths[0];
+    return result;
+}
+
 Result plan(const Request& request, const std::vector<file_list::Entry>& needed,
             const std::map<std::string, const Extra*>& extra_of, bool links, files::Hashes& hashes,
             const Report& report, const std::atomic<bool>& cancel, std::vector<Work>& works) {
@@ -120,6 +136,7 @@ Result plan(const Request& request, const std::vector<file_list::Entry>& needed,
         total += entry.size;
     }
     long long done = 0;
+    std::vector<std::string> unverified;  // game files no folder here holds as the release lists them
     for (const file_list::Entry& entry : needed) {
         auto found = extra_of.find(folded(entry.path));
         const Extra* extra = found == extra_of.end() ? nullptr : found->second;
@@ -141,18 +158,19 @@ Result plan(const Request& request, const std::vector<file_list::Entry>& needed,
             work.method = work.local.empty() ? Method::network : Method::local;
             work.copy = entry.keep || !links;
             if (extra && work.local.empty()) {
-                return Result::failure("steam_files", "Steam's copy has no " + extra->from + " of the 0.69d build (" +
-                                                          entry.sha256.substr(0, 12) + "...)");
+                unverified.push_back(extra->from);
+                continue;
             }
         }
-        // the game itself comes only from the player's own copy: a release hosts our files and "?" settings files
+        // the game itself comes only from the player's own files: a release hosts our files and "?" settings files
         bool hosted = entry.kind != file_list::Kind::game || entry.keep;
         if (work.method == Method::network && (!request.list || request.list->base.empty() || !hosted)) {
-            return Result::failure("steam_files", "Steam's copy lacks " + entry.path + " as the release lists it");
+            unverified.push_back(entry.path);
+            continue;
         }
         works.push_back(work);
     }
-    return Result::success();
+    return unverified.empty() ? Result::success() : game_files_problem(request.source, unverified);
 }
 
 Result check_space(const Request& request, const std::vector<Work>& works) {
@@ -252,9 +270,11 @@ Result stage(const Request& request, std::vector<Work>& works, const staging::Fe
             return fetched;
         }
         if (!fetched.ok) {
-            // a game file the player's copy could not give and the release does not host: Steam must repair it
-            bool game_file = entry.kind == file_list::Kind::game;
-            return Result::failure(game_file ? "steam_files" : "download", fetched.detail);
+            // a game file no folder here could give and the release does not host
+            if (entry.kind == file_list::Kind::game) {
+                return game_files_problem(request.source, {entry.path});
+            }
+            return Result::failure("download", fetched.detail);
         }
         done += start;
         summary.downloaded++;

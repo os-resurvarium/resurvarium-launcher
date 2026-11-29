@@ -8,6 +8,8 @@ struct Result {
     bool cancelled = false;  // nothing is broken and it can go on later
     std::string problem;
     std::string detail;
+    int count = 0;        // how many things the problem is about (game files), for the page
+    std::string subject;  // the first of them
 
     static Result success() { return Result(); }
 

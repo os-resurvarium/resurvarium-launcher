@@ -34,11 +34,15 @@ bool check_package_patches() {
     return passed;
 }
 
-bool check_features(const std::vector<bool>& installed) {
+bool check_features(const std::vector<Installed>& installed) {
     bool passed = true;
     const std::vector<Feature>& list = registered_features();
     for (size_t index = 0; index < list.size(); index++) {
-        bool ok = index < installed.size() && installed[index] && (!list[index].self_test || list[index].self_test());
+        Installed state = index < installed.size() ? installed[index] : Installed::failed;
+        if (state == Installed::off) {
+            continue;  // switched off by the release list: nothing of it is in the game to check
+        }
+        bool ok = state == Installed::yes && (!list[index].self_test || list[index].self_test());
         if (!ok) {
             log::line("selftest: feature '%s' FAILED", list[index].name);
         }
@@ -88,7 +92,7 @@ bool check_mounts(const Settings& settings) {
 
 }  // namespace
 
-bool self_test(const Settings& settings, const std::vector<bool>& installed) {
+bool self_test(const Settings& settings, const std::vector<Installed>& installed) {
     bool packages = !mounts::all().empty();
     bool passed = packages ? check_package_patches() : check_base_game();
     passed = check_features(installed) && passed;

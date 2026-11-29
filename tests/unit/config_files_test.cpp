@@ -8,6 +8,10 @@
 
 #include "../../src/app/disk.h"
 #include "../../src/app/game.h"
+#include "../../src/app/json.h"
+#include "../../src/app/kept.h"
+#include "../../src/app/release.h"
+#include "../../src/app/runtime_files.h"
 #include "../../src/app/settings.h"
 #include "../../src/core.h"
 
@@ -164,6 +168,36 @@ void login_on_disk(const fs::path& root) {
            "the next Play with the same account leaves user.cfg alone");
 }
 
+// The signed release's switched-off features, by launcher version; what runtime.cfg then says; the kept release.
+void release_sections() {
+    std::string body = "{\"format\":1,\"sequence\":9,\"packages\":[],\"features_off\":["
+                       "{\"name\":\"victory_banner\"},"
+                       "{\"name\":\"old_only\",\"to\":\"1.2.1\"},"
+                       "{\"name\":\"new_only\",\"from\":\"1.3.0\"},"
+                       "{\"name\":\"window\",\"from\":\"1.2.2\",\"to\":\"1.2.9\"},"
+                       "{\"name\":\"Bad Name\"},{\"from\":\"1.0\"}]}";
+    using Names = std::vector<std::string>;
+    expect(release::features_off(body, "1.2.1") == Names({"victory_banner", "old_only"}),
+           "features off for launcher 1.2.1: those without a range and those whose range holds it");
+    expect(release::features_off(body, "1.2.2") == Names({"victory_banner", "window"}), "for 1.2.2: both bounds inclusive");
+    expect(release::features_off(body, "1.3.0") == Names({"victory_banner", "new_only"}), "for 1.3.0");
+    expect(release::features_off("{\"format\":1,\"packages\":[]}", "1.2.2").empty() && release::features_off("", "1").empty(),
+           "a release without the section switches nothing off");
+    runtime_files::Config config;
+    config.server = "play.example.org:27015";
+    config.features_off = {"victory_banner", "window"};
+    std::string text = runtime_files::text(L"C:\\Game", config);
+    expect(has_line(text, "feature_off = victory_banner") && has_line(text, "feature_off = window") &&
+               has_line(text, "server = play.example.org:27015"),
+           "runtime.cfg names each switched-off feature and the chosen entry's sign-in address");
+    std::string answer = "{\"status\":{},\"signed\":\"{\\\"format\\\":1,\\\"sequence\\\":9}\",\"signature\":\"abc+/=\"}";
+    kept::write(answer);
+    std::string copy = kept::read();
+    expect(json::string_field(copy, "signed") == "{\"format\":1,\"sequence\":9}" && json::string_field(copy, "signature") == "abc+/=",
+           "the kept release holds the signed text and its signature exactly, and nothing else of the answer");
+    expect(copy.find("status") == std::string::npos, "the unsigned parts of the answer are not kept");
+}
+
 }  // namespace
 
 int main() {
@@ -181,6 +215,7 @@ int main() {
     checked_values(config);
     crash_safe_writes(root, config);
     login_rewrite();
+    release_sections();
     login_on_disk(root);
 
     fs::remove_all(root);

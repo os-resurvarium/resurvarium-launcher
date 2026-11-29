@@ -233,6 +233,23 @@ Release verify_with_keys(const std::string& launcher_json, long long newest_seen
     return out;
 }
 
+std::vector<std::string> features_off(const std::string& signed_body, const std::string& launcher_version) {
+    std::vector<std::string> names;
+    for (const std::string& row : json::objects(json::nested_field(signed_body, "features_off"))) {
+        std::string name = json::string_field(row, "name");
+        std::string first = json::string_field(row, "from");
+        std::string last = json::string_field(row, "to");
+        bool plain = !name.empty() && name.size() <= 40 &&
+                     name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos;
+        bool before = !first.empty() && older(launcher_version, first);
+        bool after = !last.empty() && older(last, launcher_version);
+        if (plain && !before && !after) {
+            names.push_back(name);
+        }
+    }
+    return names;
+}
+
 bool install_launcher(const Release& release, std::string& error, bool start) {
     if (!release.valid) {
         error = "no signed release";

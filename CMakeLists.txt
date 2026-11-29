@@ -57,6 +57,10 @@ if(RESURVARIUM_FUZZ)
     add_executable(release_fuzz tests/fuzz/release_fuzz.cpp src/app/release.cpp src/app/net.cpp src/core.cpp)
     target_link_libraries(release_fuzz PRIVATE bcrypt crypt32 winhttp)
     target_include_directories(release_fuzz PRIVATE ${CMAKE_BINARY_DIR}/generated)
+    add_executable(sections_fuzz tests/fuzz/sections_fuzz.cpp src/app/entries.cpp src/app/reach.cpp src/app/release.cpp
+                   src/app/settings.cpp src/app/disk.cpp src/app/net.cpp src/core.cpp)
+    target_link_libraries(sections_fuzz PRIVATE bcrypt crypt32 winhttp ws2_32 advapi32 ole32 shell32)
+    target_include_directories(sections_fuzz PRIVATE ${CMAKE_BINARY_DIR}/generated)
     return()
 endif()
 
@@ -99,9 +103,10 @@ target_link_libraries(resurvarium_hook PRIVATE user32)
 set(LAUNCHER_LOGIC
     src/app/disk.cpp src/app/file_list.cpp src/app/files.cpp src/app/net.cpp src/app/owned.cpp src/app/prepare.cpp
     src/app/release.cpp src/app/runtime_files.cpp src/app/self_install.cpp src/app/settings.cpp src/app/staging.cpp
-    src/app/uninstall.cpp src/app/update.cpp src/app/game.cpp src/app/patches.cpp)
+    src/app/uninstall.cpp src/app/update.cpp src/app/game.cpp src/app/patches.cpp src/app/entries.cpp
+    src/app/reach.cpp src/app/network.cpp src/app/kept.cpp)
 add_library(launcher_logic STATIC ${LAUNCHER_LOGIC})
-target_link_libraries(launcher_logic PUBLIC resurvarium_core winhttp crypt32 version shell32 ole32 advapi32)
+target_link_libraries(launcher_logic PUBLIC resurvarium_core winhttp crypt32 version shell32 ole32 advapi32 ws2_32)
 target_include_directories(launcher_logic PUBLIC ${CMAKE_BINARY_DIR}/generated)
 
 add_executable(ResurvariumLauncher WIN32
@@ -155,11 +160,19 @@ add_executable(game_stub WIN32 tests/unit/game_stub.cpp)
 add_executable(game_log_test tests/unit/game_log_test.cpp)
 target_link_libraries(game_log_test PRIVATE launcher_logic)
 add_test(NAME game_log COMMAND game_log_test $<TARGET_FILE:game_stub>)
+add_executable(reach_test tests/unit/reach_test.cpp)
+target_link_libraries(reach_test PRIVATE launcher_logic)
+add_test(NAME connection_check COMMAND reach_test)
+add_executable(reach_probe tests/unit/reach_probe.cpp)
+target_link_libraries(reach_probe PRIVATE launcher_logic)
 add_executable(log_test tests/unit/log_test.cpp runtime/core/log.cpp)
 target_link_libraries(log_test PRIVATE resurvarium_core)
 add_test(NAME runtime_log COMMAND log_test)
 add_executable(settings_test tests/unit/settings_test.cpp runtime/core/settings.cpp runtime/core/text.cpp)
 add_test(NAME runtime_settings COMMAND settings_test)
+add_executable(feature_switch_test tests/unit/feature_switch_test.cpp runtime/feature.cpp runtime/core/settings.cpp
+               runtime/core/text.cpp runtime/core/log.cpp runtime/core/deferred.cpp)
+add_test(NAME runtime_feature_switch COMMAND feature_switch_test)
 add_executable(build_gate_test tests/unit/build_gate_test.cpp runtime/core/build.cpp)
 add_test(NAME runtime_build_gate COMMAND build_gate_test)
 # run by tests/test_release_roundtrip.py

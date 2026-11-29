@@ -8,7 +8,9 @@
 #include <string>
 
 #include "archive.h"
+#include "entries.h"
 #include "file_list.h"
+#include "reach.h"
 #include "release.h"
 #include "runtime_files.h"
 #include "settings.h"
@@ -27,6 +29,12 @@ struct App {
     update::Pending pending;         // what the folder still needs (the last check)
     file_list::List list;            // the signed list of the last check (empty base: none)
     std::string problem;             // a code the page explains
+    int problem_count = 0;           // how many game files it is about
+    std::string problem_subject;     // the first of them
+    // What the last check compared: "full" = every game file against a signed file list; "partial" = only the game
+    // program and the launcher's own files, with the reason no list was used: offline refused no_list list_failed
+    std::string verified = "partial";
+    std::string verified_reason = "offline";
     HANDLE game = nullptr;
     std::atomic<bool> checking{false};
 
@@ -48,6 +56,17 @@ struct App {
     std::string update_error;
     bool checked_online = false;
     std::string server;              // launcher.json, or empty
+
+    std::vector<entries::Entry> entries;  // the release's ways into the server; empty: the build's server, unchecked
+    entries::Policy check_policy;
+    reach::Report reach;                  // the last connection check (when 0: none)
+    int reach_chosen = -1;                // the entry of `reach` the game starts through
+    reach::Trouble trouble;               // entries whose lobby did not open although the check had passed
+    std::string connection_note;          // lobby_failed lobby_failed_all: what the last start showed (the page says it)
+    std::string note_entry;               // the entry that note is about
+    std::string started_entry;            // what the running game was started through
+    bool started_usable = false;          // the check had found that entry usable
+    bool check_connection = false;        // "Check connection" pressed: the next check probes whatever its age
 
     std::shared_ptr<archive::Index> index;
     std::filesystem::path index_folder;
@@ -73,5 +92,18 @@ void take_release(const release::Release& found, const std::string& server_json)
 std::string state_json();
 
 runtime_files::Config start_config();
+
+// The player's settings that decide the way in (entries.h has the rules).
+entries::Choice connection_choice();
+
+// The entry the player fixed (Settings, or a `server =` line that names an entry's sign-in address); empty: automatic.
+std::string fixed_entry();
+
+// host:port of the sign-in the game starts with, and the name of its entry (empty: the build's or a custom server).
+std::string play_server();
+std::string play_entry();
+
+// The page's "connection" object: the entries' names, the setting, the last check's result and the last start's note.
+std::string connection_json();
 
 std::filesystem::path logs_folder();

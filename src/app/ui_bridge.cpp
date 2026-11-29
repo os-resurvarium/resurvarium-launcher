@@ -1,5 +1,7 @@
 #include "ui_bridge.h"
 
+#include <algorithm>
+
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -27,7 +29,6 @@ namespace ui {
 namespace {
 
 constexpr wchar_t ORIGIN[] = L"https://app.resurvarium/";
-constexpr char STEAM_INSTALL[] = "steam://install/355840";
 
 // Used and released on the window's thread only.
 struct View {
@@ -107,11 +108,25 @@ void save_settings(const std::string& message) {
     app.settings.hide = json::bool_field(message, "hide", app.settings.hide);
     bool was_on = app.settings.visual_patch;
     app.settings.visual_patch = json::bool_field(message, "visual_patch", app.settings.visual_patch);
+    std::string entry = json::string_field(message, "entry", fixed_entry().empty() ? "auto" : fixed_entry());
+    bool listed = std::any_of(app.entries.begin(), app.entries.end(), [&](const entries::Entry& known) {
+        return known.name == entry;
+    });
+    bool entry_changed = (entry == "auto" || listed) && entry != (fixed_entry().empty() ? "auto" : fixed_entry());
+    if (entry_changed) {
+        app.settings.entry = entry;
+        if (!entries::custom_server(connection_choice(), app.entries)) {
+            app.settings.server = DEFAULT_SERVER;  // a `server =` line that named an entry: the setting replaces it
+        }
+        app.check_connection = true;
+    }
     std::string language = json::string_field(message, "ui_lang", app.settings.ui_lang);
     app.settings.ui_lang = language == "en" || language == "ru" || language == "uk" ? language : "";
     settings::save(app.settings);
     if (app.settings.visual_patch != was_on && !app.game) {
         check::start(app.settings.visual_patch);  // prove the new choice now, not at Play
+    } else if (entry_changed && !app.game) {
+        check::start();  // the new way in is measured now, and the page shows it
     }
 }
 
@@ -140,8 +155,6 @@ void on_message(const std::string& message) {
         DestroyWindow(app.window);
     } else if (command == "open_url") {
         open_url(json::string_field(message, "url"));
-    } else if (command == "steam_install") {
-        ShellExecuteW(app.window, L"open", core::widen(STEAM_INSTALL).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     } else if (command == "play") {
         play::start();
     } else if (command == "close_stuck") {
@@ -163,6 +176,9 @@ void on_message(const std::string& message) {
     } else if (command == "open_logs") {
         ShellExecuteW(app.window, L"open", logs_folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     } else if (command == "recheck" && idle) {
+        check::start();
+    } else if (command == "check_connection" && idle) {
+        app.check_connection = true;
         check::start();
     } else if (command == "save") {
         save_settings(message);

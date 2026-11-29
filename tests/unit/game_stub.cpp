@@ -22,7 +22,7 @@ void log_line(const char* text, const char* detail) {
 
 }  // namespace
 
-int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR command_line, int) {
+int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR command_line, _In_ int) {
     AttachConsole(ATTACH_PARENT_PROCESS);  // never a console of its own: a test must not open a window
     int descriptor = _open_osfhandle(reinterpret_cast<intptr_t>(GetStdHandle(STD_OUTPUT_HANDLE)), _O_TEXT);
     if (descriptor != -1) {

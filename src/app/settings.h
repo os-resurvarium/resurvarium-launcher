@@ -20,6 +20,9 @@ struct Settings {
     // saved only when they differ from the build's defaults, so a later build can move them
     std::string server = DEFAULT_SERVER;
     std::string site = DEFAULT_SITE;
+    std::string entry = "auto";  // the way into the server: auto (the connection check picks), or an entry's name
+    bool reach_probe = false;    // the server's last answer said its game ports answer the connection check
+    std::string lobby_trouble;   // reach::to_text: entries whose lobby did not open although the check had passed
     long long checked = 0;  // unix seconds
     long long release_sequence = 0;  // a lower one is refused (rollback)
     // encrypted for this Windows user (DPAPI); the password is never kept

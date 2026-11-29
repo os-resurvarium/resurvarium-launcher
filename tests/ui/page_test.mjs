@@ -98,7 +98,7 @@ page.send({type: 'progress', stage: 'swapping', done: 1, total: 5});
 expect(page.text('play_label') === page.texts.en.wait && page.node('b_play').disabled,
        'the swap cannot be cancelled (it runs to the end or is undone)');
 
-for (const problem of ['space', 'download', 'write', 'folder', 'steam_files', 'game_running', 'busy']) {
+for (const problem of ['space', 'download', 'write', 'folder', 'game_files', 'game_running', 'busy']) {
   for (const language of Object.keys(page.texts)) {
     expect(Boolean(page.texts[language]['problem_' + problem]), `${language}: a text for the failure "${problem}"`);
   }
@@ -111,7 +111,19 @@ const moved = state('ready', {source: {moved: true, rebuild: true, from: 'C:\\St
 page.send(moved);
 const row = page.node('updates').children[0];
 expect(row && row.children[0].textContent.includes('23 GB') && row.children[1].textContent === page.texts.en.rebuild,
-       'Steam moved the game: the folder\'s own size and a Rebuild button');
+       'the source folder moved: the folder\'s own size and a Rebuild button');
+
+const entries = {names: ['main', 'low'], setting: 'low', custom: false, note: '', note_entry: '', next: 'low',
+                 result: {known: true, entry: 'low', problem: '', ports: '', loss: 0, delay: 31, when: 1}};
+page.send(state('ready', {connection: entries}));
+expect(!page.node('connection_field').classList.contains('hidden') && page.node('set_entry').value === 'low' &&
+       page.node('set_entry').children.length === 3, 'Settings offer Automatic and the release\'s entries');
+expect(page.text('set_connection').includes('"low"') && page.text('set_connection').includes('31 ms'),
+       'and say what the last check found: ' + page.text('set_connection'));
+page.send(state('ready', {connection: {...entries, custom: true}}));
+expect(page.node('connection_field').classList.contains('hidden'), 'someone\'s own server has no entries to choose');
+page.send(state('ready'));
+expect(page.node('connection_field').classList.contains('hidden'), 'a release without entries shows no setting');
 
 for (const language of Object.keys(page.texts)) {
   // mode and league names are the game's own English names (shared through the English table)

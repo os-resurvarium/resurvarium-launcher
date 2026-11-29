@@ -147,6 +147,8 @@ void apply(Done* done) {
         log_line("game folder: " + done->name + " stopped by the player; what is staged stays for the next run");
     } else {
         app.problem = done->result.problem;
+        app.problem_count = done->result.count;
+        app.problem_subject = done->result.subject;
         log_line("game folder: " + done->name + " failed (" + done->result.problem + "): " + done->result.detail);
     }
     if (!done->result.ok) {

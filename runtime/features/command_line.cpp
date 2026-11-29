@@ -104,6 +104,7 @@ bool install(const Start& start) {
     return found == 2;
 }
 
-const Registration registration{{"command_line", install}};
+// essential: the game's first GetCommandLine call runs every feature's deferred work
+const Registration registration{{"command_line", install, nullptr, nullptr, true}};
 
 }  // namespace runtime::features::command_line

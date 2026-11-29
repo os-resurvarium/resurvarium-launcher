@@ -1,5 +1,7 @@
 #include "play.h"
 
+#include <ctime>
+#include <fstream>
 #include <thread>
 
 #include "../core.h"
@@ -35,6 +37,41 @@ std::string start_summary() {
     return "with the runtime: " + packages + ", no UI archive";
 }
 
+std::string head_of(const fs::path& file, size_t bytes) {
+    std::ifstream in(file, std::ios::binary);
+    std::string head(bytes, 0);
+    in.read(&head[0], static_cast<std::streamsize>(bytes));
+    head.resize(static_cast<size_t>(in.gcount()));
+    return head;
+}
+
+// What the ended game's own log says about its start: a sign-in that was taken and a lobby that never opened, through
+// an entry the check had passed, is the one case the check cannot see. The entry steps back for the next start
+// (reach::Trouble); the launcher never starts the game again by itself.
+void note_ended_game(const fs::path& game_log) {
+    // the sign-in and the lobby's opening come in the log's first lines; a long match's log is not read whole
+    std::string head = head_of(game_log, 2 << 20);
+    bool signed_in = reach::log_signed_in(head);
+    bool lobby_opened = reach::log_lobby_opened(head);
+    long long now = static_cast<long long>(time(nullptr));
+    std::string before = reach::to_text(app.trouble);
+    bool failed = reach::note_start(app.trouble, app.started_entry, app.started_usable, signed_in, lobby_opened, now,
+                                    app.reach.network);
+    if (failed) {
+        log_line("connection: the game signed in through entry " + app.started_entry +
+                 " but its lobby did not open, although the connection check had passed; the next start checks again");
+        app.connection_note = "lobby_failed";
+        app.note_entry = app.started_entry;
+        app.check_connection = true;
+    } else if (lobby_opened) {
+        app.connection_note.clear();
+    }
+    if (reach::to_text(app.trouble) != before) {
+        app.settings.lobby_trouble = reach::to_text(app.trouble);
+        settings::save(app.settings);
+    }
+}
+
 }  // namespace
 
 void start() {
@@ -50,6 +87,7 @@ void launch() {
     if (app.runtime_ready) {
         runtime_files::Config config = start_config();
         config.packages = app.runtime.packages;
+        config.features_off = app.runtime.features_off;
         config.release = app.runtime.release;
         config.checked = app.runtime.checked;
         Result written = runtime_files::write(app.folder, config);
@@ -67,13 +105,18 @@ void launch() {
     }
     account::report_start(app.settings.installed_release);
     std::string error;
-    app.game = game::start(app.folder, app.settings.server, app.settings.voice, logs_folder() / L"game_log.txt", error);
+    std::string server = play_server();
+    app.started_entry = play_entry();
+    bool measured = app.reach_chosen >= 0 && app.reach_chosen < static_cast<int>(app.reach.entries.size());
+    app.started_usable = measured && reach::usable(app.reach.entries[app.reach_chosen]);
+    app.game = game::start(app.folder, server, app.settings.voice, logs_folder() / L"game_log.txt", error);
     if (!app.game) {
         log_line("the game did not start: " + error);
         MessageBoxW(app.window, core::widen(error).c_str(), L"Resurvarium", MB_ICONERROR);
         return;
     }
-    log_line("game started from " + core::narrow(app.folder.wstring()) + " " + start_summary());
+    log_line("game started from " + core::narrow(app.folder.wstring()) + " " + start_summary() + ", server " + server +
+             (app.started_entry.empty() ? "" : " (entry " + app.started_entry + ")"));
     app.phase = "running";
     ui::send_state();
     account::refresh_presence();
@@ -91,6 +134,7 @@ void watch() {
         SetForegroundWindow(app.window);
         HWND window = app.window;
         fs::path game_log = logs_folder() / L"game_log.txt";
+        note_ended_game(game_log);
         fs::path logs = logs_folder();
         std::thread([game_log, logs, window] {
             game::save_logs(game_log, logs);

@@ -26,6 +26,7 @@ struct Release {
     std::string files_url;  // empty: no file list, only the exe is checked
     long long files_size = 0;
     std::string files_sha256;
+    bool kept = false;  // read from this PC's copy of the last accepted release (kept.h): the server gave none now
 };
 
 // Number by number: older("1.2.9", "1.2.10") is true.
@@ -36,6 +37,10 @@ Release verify(const std::string& launcher_json, long long newest_seen);
 
 // Any one of `keys` may have signed it; tests sign with test keys.
 Release verify_with_keys(const std::string& launcher_json, long long newest_seen, const std::vector<PublicKey>& keys);
+
+// The runtime features the release switches off for this launcher version: the names of its "features_off" rows
+// whose optional "from" and "to" versions (both inclusive) hold `launcher_version`.
+std::vector<std::string> features_off(const std::string& signed_body, const std::string& launcher_version);
 
 // The release keys' public halves as 128 hex digits each, separated by commas; empty when one is not.
 std::vector<PublicKey> parse_keys(const std::string& text);

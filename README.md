@@ -14,7 +14,7 @@ own code: no game files, no game assets.
   and Ninja).
 - Python 3 with `cryptography` for the release tool and its tests (`pip install -r tools/requirements.txt`).
 - Node.js for the page tests (skipped without it).
-- To play: Survarium in your Steam library (the 0.69d client).
+- To play: the Survarium 0.69d client on your PC.
 
 ## Build
 
@@ -40,8 +40,14 @@ starter `resurvarium.exe` with its injected `resurvarium_hook.dll`.
 
 Start `ResurvariumLauncher.exe`. It installs itself per user (no administrator rights) to
 `%LOCALAPPDATA%\Programs\Resurvarium`, keeps its data in `%LOCALAPPDATA%\Resurvarium` (`launcher.cfg`, logs,
-packages) and builds its own game folder from the Steam copy: hard links on the same drive, a copy elsewhere. Steam's
-folder is only read. `ResurvariumLauncher.exe --uninstall` removes what it made.
+packages) and builds its own game folder from your game files: hard links on the same drive, a copy elsewhere. The
+folder it builds from is only read. `ResurvariumLauncher.exe --uninstall` removes what it made.
+
+Before the game starts the launcher checks that this PC reaches the server: a TCP connection to the sign-in port and a
+probe on the lobby and match UDP ports of every way in ("entry") the signed release lists. It starts the game through
+the best one, says which ports are blocked when none works, and never keeps you from pressing Play. Settings,
+Connection fixes an entry or leaves the choice automatic; the result is in `session\connection.txt` and in every
+log zip. A probe carries a random number and a counter, nothing about you or the PC.
 
 Signed in to the launcher, Play opens the game on the same account: when the game remembers another login
 (`account_name` in `%LOCALAPPDATA%\Survarium-Steam\user.cfg`), the launcher writes its own address there and removes
@@ -81,6 +87,8 @@ node --test tests/ui/*.test.mjs             the page's pure modules
 node tests/ui/page_test.mjs                 the whole page on a stand-in DOM
 ```
 
+- `python -m unittest discover -s tests -p test_layout.py` lays the page out in a headless Microsoft Edge at the
+  window's size in every language and fails when anything is cut off (it runs with the other Python tests).
 - `RESURVARIUM_GAME_COPY=<a Survarium 0.69d folder>` adds the runtime's self-test in the real client (the folder is
   only read).
 - `RESURVARIUM_ONLINE_PACKAGE="<host> <path> <size> <sha256>"` adds a resumed download of a real package to the file test.
@@ -90,7 +98,7 @@ node tests/ui/page_test.mjs                 the whole page on a stand-in DOM
 
 | Path | Contents |
 |---|---|
-| `src/app/` | the launcher, one module per job: `check` (the check before every start), `update` and `staging` (all-or-nothing updates), `owned` and `disk` (the game folder; never writes into a file linked to Steam's), `release` (signed releases), `patches` (packages), `play`, `window` and `ui_bridge` (the WebView2 page) |
+| `src/app/` | the launcher, one module per job: `check` (the check before every start), `update` and `staging` (all-or-nothing updates), `owned` and `disk` (the game folder; never writes into a file linked to the folder it was built from), `reach`, `entries` and `network` (the connection check), `release` (signed releases), `patches` (packages), `play`, `window` and `ui_bridge` (the WebView2 page) |
 | `ui/app/` | the launcher's page (HTML, CSS, ES modules), built into the exe; a new file needs a line in `resource.h`, `app.rc` and `resources.cpp` |
 | `runtime/` | the code that runs inside the game: `runtime.cpp` (the start), `feature.h` (one file per change in `features/`), `core/` (log, settings, checked memory changes), `vfs/` (package mounts), `flash/` (the game's menus), `shells/` (the proxy DLL and the injector) |
 | `src/launcher.cpp` | the development starter: injects the runtime into a paused game; mounts the folders of `first_mounts` next to it before the mods |

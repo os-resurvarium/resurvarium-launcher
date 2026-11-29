@@ -98,13 +98,18 @@
     <div class="drawer_in">
       <div class="drawer_head"><h2 id="set_title" data-t="settings">Settings</h2>
         <button class="icon" id="b_set_close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <div class="drawer_body" id="set_body">
       <div class="field"><span data-t="account">Account</span>
         <div class="row"><code id="set_account">–</code><button class="btn" id="b_sign_out" data-t="sign_out">Sign out</button></div></div>
       <label class="field"><span data-t="game_folder">Game folder</span>
         <div class="row"><code id="set_folder">–</code><button class="btn" id="b_folder" data-t="change">Change</button></div>
-        <small data-t="game_folder_hint">The launcher's own game folder, built from your Steam copy.</small></label>
-      <label class="field"><span data-t="source">Steam copy (only read)</span>
+        <small data-t="game_folder_hint">The launcher's own game folder.</small></label>
+      <label class="field"><span data-t="source">Game files (only read)</span>
         <div class="row"><code id="set_source">–</code><button class="btn" id="b_source" data-t="change">Change</button></div></label>
+      <div class="field hidden" id="connection_field"><span data-t="connection">Connection</span>
+        <div class="row"><select id="set_entry" aria-label="Connection"></select>
+          <button class="btn" id="b_connection" data-t="reach_check">Check connection</button></div>
+        <small id="set_connection" role="status"></small></div>
       <label class="field"><span data-t="voice">Voice language in matches</span>
         <select id="set_voice"></select></label>
       <label class="check"><input type="checkbox" id="set_hide"><span data-t="hide">Hide the launcher while playing</span></label>
@@ -114,6 +119,7 @@
         <button class="btn" id="b_repair" data-t="repair">Repair game files</button>
       </div>
       <p class="fine" id="set_about"></p>
+      </div>
     </div>
   </div>
 
@@ -136,9 +142,8 @@
       </form>
       <div class="hidden" id="g_locate">
         <h2 data-t="locate_title">Survarium is needed</h2>
-        <p class="gate_text" data-t="locate_text">Survarium was not found in your Steam libraries.</p>
-        <button class="btn main wide" id="g_install" data-t="steam_install">Install in Steam</button>
-        <button class="btn wide" id="g_pick" data-t="choose_folder">Choose folder</button>
+        <p class="gate_text" data-t="locate_text">Survarium was not found on this PC.</p>
+        <button class="btn main wide" id="g_pick" data-t="choose_folder">Choose folder</button>
         <div class="row split"><button class="link" id="g_search" data-t="search_again">Search again</button>
           <button class="link" id="g_sign_out" data-t="sign_out">Sign out</button></div>
       </div>

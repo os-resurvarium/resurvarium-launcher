@@ -24,6 +24,7 @@ struct Settings {
     bool stale_check = false;
     long long stale_after_s = 24 * 3600;
     long long release = 0;
+    std::vector<std::string> features_off;  // features the signed release switches off: never installed (feature.h)
 
     std::map<std::string, std::string> options;  // keys the core does not know, for features (UTF-8)
     std::vector<std::string> problems;

@@ -2,6 +2,7 @@
 import {send} from './bridge.js';
 import {byId, setText} from './dom.js';
 import {t} from './i18n.js';
+import {connectionLine} from './notices.js';
 import {page} from './store.js';
 
 // the game's voice-over languages (-localization), as the website's installer offers them
@@ -15,7 +16,7 @@ export function closeSettings() {
 // Must match ui_bridge.cpp save_settings.
 function currentSettings() {
   return {voice: byId('set_voice').value, hide: byId('set_hide').checked, visual_patch: byId('set_patch').checked,
-          ui_lang: page.lang};
+          entry: byId('set_entry').value || 'auto', ui_lang: page.lang};
 }
 
 export function saveSettings() {
@@ -41,6 +42,21 @@ export function renderSettings(state) {
   byId('set_patch').checked = Boolean(state.settings.visual_patch);
   byId('set_patch').disabled = phase === 'running';  // a change applies at the next start
   setText('set_about', t('about', {v: state.version}));
+  renderConnection(state);
+}
+
+// The way into the server: shown once the release lists entries (never for someone's own server).
+function renderConnection(state) {
+  const connection = state.connection || {};
+  const names = connection.names || [];
+  byId('connection_field').classList.toggle('hidden', !names.length || Boolean(connection.custom));
+  const select = byId('set_entry');
+  select.replaceChildren(new Option(t('reach_auto'), 'auto'), ...names.map(name => new Option(name, name)));
+  select.value = connection.setting || 'auto';
+  const busy = ['working', 'running', 'checking'].includes(state.phase);
+  select.disabled = busy;
+  byId('b_connection').disabled = busy;
+  setText('set_connection', connectionLine(connection, page.lang));
 }
 
 export function wireSettings() {
@@ -55,8 +71,9 @@ export function wireSettings() {
   byId('b_source').onclick = () => send('pick_folder');
   byId('b_logs').onclick = () => send('open_logs');
   byId('b_recheck').onclick = () => send('recheck');
+  byId('b_connection').onclick = () => send('check_connection');
   byId('b_repair').onclick = () => send('repair');
-  for (const id of ['set_voice', 'set_hide', 'set_patch']) {
+  for (const id of ['set_voice', 'set_hide', 'set_patch', 'set_entry']) {
     byId(id).onchange = saveSettings;
   }
 }

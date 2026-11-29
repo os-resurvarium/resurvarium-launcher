@@ -47,6 +47,17 @@ The website serves `https://<site>/launcher.json`. Next to unsigned fields that 
 | `exe_sha256` | the game build the release is for (the 0.69d `survarium.exe`) |
 | `files_url`, `files_size`, `files_sha256` | the game's file list (optional, at most 4 MB) |
 | `packages` | `[{id, version, size, sha256, url}]`: see `packages.md` |
+| `entries_format`, `entries` | the ways into the server, `[{name, host, login, lobby, match: [ports]}]` in the order of preference: the sign-in port (TCP) and the lobby and match ports (UDP) a game that signs in there is told. Format 1; a launcher that meets another format plays through its build's server |
+| `check` | optional values for the launcher's connection check: `timeout_ms`, `pings`, `large_pings`, `large_bytes`, `valid_minutes`, `loss_step`, `delay_step_ms`, `retry_days` (defaults and ranges: `src/app/entries.h`) |
+| `features_off` | `[{name, from, to}]`: runtime features no launcher installs, for every launcher or for versions `from` to `to` (both optional, inclusive): the way to switch a faulty runtime change off without a new launcher |
+
+The last four come after `packages`, where launchers up to 1.2.1 no longer read, so the format number stays and an
+older launcher still takes its update from the same text. `release.py` takes them from the unsigned `entries`,
+`check` and `features_off` keys of the `launcher.json` it is given and keeps them there for the next run.
+
+A launcher keeps the last release it accepted (`%LOCALAPPDATA%\Resurvarium\release.json`: the signed text and its
+signature). When the website gives none, or one that does not verify, it works with the kept one, verified again
+each time: entries, switched-off features and packages stay in force, and an older text is still refused.
 
 A refused release is logged once per reason in `session\launcher.log` as `signed release refused (<reason>: <detail>)`:
 
@@ -69,14 +80,16 @@ UTF-8 text, one entry per line, `#` lines are comments:
 
 ```
 base https://<host>/<folder>/
-<sha256> <size> <path>      a game file: taken from the player's Steam copy only, never downloaded
+<sha256> <size> <path>      a game file: taken from the player's own game files only, never downloaded
 ?<sha256> <size> <path>     a file the player's settings change: written only when missing, never compared
-!<sha256> <size> <path>     one of our files: written in the launcher's own game folders only, never expected in Steam's
+!<sha256> <size> <path>     one of our files: written in the launcher's own game folders only, never expected in the player's files
 -<path>                     a file a release no longer needs: deleted from the launcher's own game folders
 ```
 
-When the player's copy of a game file differs, the launcher asks for Steam's "Verify integrity" instead: the game
-itself is never hosted. A changed game file (a patch) is listed as one of ours (`!`, `files --ours`). The `!` and `?`
+When the player's copy of a game file is missing or differs, the launcher counts and names those files and asks for a
+complete game folder to repair from: the game itself is never hosted. A game folder is usable when its files are the
+list's, by size and SHA-256; the page says "verified" only after that comparison, and otherwise that only the game
+program was checked and why. A changed game file (a patch) is listed as one of ours (`!`, `files --ours`). The `!` and `?`
 files are served at `base` + their SHA-256, and `files` puts only those into the upload folder. Paths are relative to the game folder, `/` between folders; a path
 with a drive or stream (`:`), `\`, an empty, `.` or `..` part, a trailing dot or space, a control character or a
 duplicate (letter case ignored) refuses the whole list (`src/app/file_list.cpp`, the same rule in `release.py`).
@@ -95,9 +108,18 @@ python tools/release.py files --game <clean game folder> --base https://<host>/g
                               [--ours <pattern>]... [--removed <path>]...
 python tools/release.py sign --manifest <launcher.json now> --launcher-exe <signed exe>
                              --launcher-url https://<site>/download/ResurvariumLauncher-<version>.exe
-                             [--files <upload folder>/game_files.txt] --out <new launcher.json>
+                             [--files <upload folder>/game_files.txt] [--sections <sections.json>]
+                             --out <new launcher.json>
+python tools/release.py amend --manifest <launcher.json now> --out <new launcher.json> [--sections <sections.json>]
+                              [--feature-off <name>[,<from>[,<to>]]]... [--feature-on <name>]...
 python tools/release.py verify <launcher.json> [--public-key <hex>]
 ```
+
+`amend` signs the current release again without a new launcher: the same launcher, game build and file list, a higher
+sequence, and the packages, `entries`, `check` and `features_off` as the given `launcher.json` now has them.
+`--feature-off victory_banner` switches that runtime feature off for every launcher; `--feature-off name,1.2.2,1.2.4`
+only for those versions. A feature's name is the one its file registers (`runtime/features/`); `command_line` cannot
+be switched off, because the other features' deferred work runs through it.
 
 1. Build with `build.bat` (tests included) and your `LAUNCHER_*` settings. `sign` refuses a launcher that does not
    carry the signing key's public half in its `LAUNCHER_RELEASE_KEYS`, and a development build: one that carries the text
@@ -105,6 +127,36 @@ python tools/release.py verify <launcher.json> [--public-key <hex>]
 2. Sign the exe with the project's Authenticode certificate (the launcher exe; the proxy DLL is inside it).
 3. `files` (only when the files change): upload the folder's content to `--base` (our files and settings files only).
 4. `sign`, then `verify`. Upload the exe and any packages first, the new `launcher.json` last.
+
+## Entries, step by step
+
+`sections.json` holds what the next signed text shall carry after its packages (any of the three keys; a key that is
+left out stays as the manifest has it, an empty list or object takes the section out of the signed text):
+
+```json
+{"entries": [{"name": "main", "host": "play.example.org", "login": 65000, "lobby": 65001, "match": [65002, 65004]},
+             {"name": "low", "host": "play.example.org", "login": 27015, "lobby": 27016, "match": [27017, 27019]}],
+ "check": {"timeout_ms": 1500, "pings": 4, "large_pings": 2, "large_bytes": 1200, "valid_minutes": 10,
+           "loss_step": 25, "delay_step_ms": 40, "retry_days": 7},
+ "features_off": []}
+```
+
+1. **Entries first, the launcher later.** `amend --sections sections.json` signs the current release again with the
+   entries: the launcher it names stays the same, so no launcher updates itself; launchers that read entries start
+   to use them, older ones do not see them.
+   `python tools/release.py amend --manifest launcher.json --sections sections.json --out launcher.json`
+2. **The release.** `sign` with the new exe keeps the sections the manifest already has:
+   `python tools/release.py sign --manifest launcher.json --launcher-exe ResurvariumLauncher-1.3.0.exe
+   --launcher-url https://<site>/download/ResurvariumLauncher-1.3.0.exe --out launcher.json`
+3. **Switching a feature off later.** `python tools/release.py amend --manifest launcher.json --feature-off
+   victory_banner --out launcher.json` (and `--feature-on victory_banner` to take it back).
+4. **Checking a list.** `python tools/release.py verify launcher.json` prints the sequence, the launcher, the
+   packages, the entries and the switched-off features, and fails on a wrong signature.
+
+Each command asks for the key's passphrase and writes a new sequence. A signed list takes effect when the website
+serves it; launchers read it at their next check (every start and every Play). Upload a new exe before the list that
+names it. The connection check itself runs only against a server whose status answer says `"reach_probe": 1`
+(a server that answers the probe on its game ports); without it launchers start through the first entry, unmeasured.
 
 A fork that runs its own server makes its own key with `keygen` and builds its own launcher: official launchers
 never accept its releases, and its launchers never accept ours.

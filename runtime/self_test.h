@@ -2,10 +2,10 @@
 #pragma once
 #include <vector>
 
-#include "core/settings.h"
+#include "feature.h"
 
 namespace runtime {
 
-bool self_test(const Settings& settings, const std::vector<bool>& installed);
+bool self_test(const Settings& settings, const std::vector<Installed>& installed);
 
 }  // namespace runtime

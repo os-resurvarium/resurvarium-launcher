@@ -92,6 +92,8 @@ Settings parse_settings(const std::string& text) {
         bool number_ok = true;
         if (key == "game") {
             settings.game_folder = text::lower(trim_folder(wide));
+        } else if (key == "feature_off") {
+            settings.features_off.push_back(value);
         } else if (key == "mount") {
             size_t bar = wide.find(L'|');
             std::wstring name = bar == std::wstring::npos ? L"" : wide.substr(0, bar);

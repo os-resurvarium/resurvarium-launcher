@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "../../src/app/entries.h"
 #include "../../src/app/patches.h"
 #include "../../src/app/release.h"
 #include "../../src/core.h"
@@ -34,6 +35,25 @@ int report(const release::Release& found) {
     for (const patches::Package& package : patches::listed(found.body)) {
         std::printf("package %s %lld %lld %s %s\n", package.id.c_str(), package.version, package.size,
                     package.sha256.c_str(), package.url.c_str());
+    }
+    for (const entries::Entry& entry : entries::listed(found.body)) {
+        std::string match;
+        for (int port : entry.match) {
+            match += (match.empty() ? "" : ",") + std::to_string(port);
+        }
+        std::printf("entry %s %s %d %d %s\n", entry.name.c_str(), entry.host.c_str(), entry.login, entry.lobby,
+                    match.c_str());
+    }
+    if (!entries::listed(found.body).empty()) {
+        entries::Policy policy = entries::policy(found.body);
+        std::printf("check %d %d %d %d %d\n", policy.timeout_ms, policy.pings, policy.large_pings, policy.large_bytes,
+                    policy.valid_minutes);
+    }
+    char version[32] = {};
+    size_t length = 0;
+    getenv_s(&length, version, sizeof(version), "RELEASE_CHECK_LAUNCHER");  // the version the switches are read for
+    for (const std::string& name : release::features_off(found.body, length ? version : "1.0.0")) {
+        std::printf("feature_off %s\n", name.c_str());
     }
     return 0;
 }

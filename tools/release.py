@@ -33,6 +33,15 @@ SKIPPED = ['game_log.txt', 'survarium_logs/*', 'temp/*', '*.bat', '*.vbs', '*.re
 KEPT = ['launcher.cfg']
 FILE_LINE = re.compile(r'([?!]?)([0-9a-f]{64}) (\d+) (.+)')
 REMOVED_LINE = re.compile(r'-(.+)')
+# the sections after the packages (docs/release.md): launchers up to 1.2.1 stop reading at the packages' "]"
+ENTRIES_FORMAT = 1
+ENTRIES_MAX, MATCH_PORTS_MAX = 8, 16
+ENTRY_NAME = re.compile(r'[a-z0-9_-]{1,20}')
+HOST_NAME = re.compile(r'[A-Za-z0-9.-]{1,253}')
+FEATURE_NAME = re.compile(r'[a-z0-9_]{1,40}')
+VERSION = re.compile(r'\d{1,4}(\.\d{1,4}){0,3}')
+CHECK_RANGES = {'timeout_ms': (200, 10000), 'pings': (1, 16), 'large_pings': (0, 8), 'large_bytes': (64, 1232),
+                'valid_minutes': (0, 1440), 'loss_step': (1, 100), 'delay_step_ms': (1, 1000), 'retry_days': (0, 365)}
 
 
 def safe_path(relative):
@@ -239,9 +248,44 @@ def signed_body(manifest, exe, url, sequence, files=None):
         body['files_size'] = len(raw)
         body['files_sha256'] = hashlib.sha256(raw).hexdigest()
     body['packages'] = packages
+    add_sections(body, manifest)
     text = json.dumps(body, separators=(',', ':'), ensure_ascii=True)
     check_body(text)
     return text, body
+
+
+def add_sections(body, manifest):
+    """The manifest's entries, check values and switched-off features, after the packages; an empty one is left out."""
+    for key in ('entries_format', 'entries', 'check', 'features_off'):
+        body.pop(key, None)
+    entries = [{key: entry[key] for key in ('name', 'host', 'login', 'lobby', 'match')}
+               for entry in manifest.get('entries', [])]
+    switches = [{key: switch[key] for key in ('name', 'from', 'to') if key in switch}
+                for switch in manifest.get('features_off', [])]
+    if entries:
+        body['entries_format'] = ENTRIES_FORMAT  # a launcher that reads another shape plays through its build's server
+    for key, value in (('entries', entries), ('check', dict(manifest.get('check', {}))), ('features_off', switches)):
+        if value:
+            body[key] = value
+
+
+def whole(value, lowest, highest):
+    return isinstance(value, int) and not isinstance(value, bool) and lowest <= value <= highest
+
+
+def check_sections(body):
+    entries = body.get('entries', [])
+    assert body.get('entries_format', ENTRIES_FORMAT) == ENTRIES_FORMAT, 'entries_format'
+    assert len(entries) <= ENTRIES_MAX and len({entry['name'] for entry in entries}) == len(entries), 'entries'
+    for entry in entries:
+        assert ENTRY_NAME.fullmatch(entry['name']) and HOST_NAME.fullmatch(entry['host']), entry
+        assert whole(entry['login'], 1, 65535) and whole(entry['lobby'], 1, 65535), entry
+        assert 0 < len(entry['match']) <= MATCH_PORTS_MAX and all(whole(port, 1, 65535) for port in entry['match']), entry
+    for key, value in body.get('check', {}).items():
+        assert key in CHECK_RANGES and whole(value, *CHECK_RANGES[key]), f'check.{key}'
+    for switch in body.get('features_off', []):
+        assert FEATURE_NAME.fullmatch(switch['name']), switch
+        assert all(VERSION.fullmatch(switch[bound]) for bound in ('from', 'to') if bound in switch), switch
 
 
 def check_body(text):
@@ -260,6 +304,9 @@ def check_body(text):
         assert package['url'].startswith('https://') and '/patches/' in package['url'], package
     top = text[:text.find('"packages"')]
     for key in ('version', 'size', 'sha256', 'url', 'id'):  # the launcher finds a key by its first appearance
+        assert f'"{key}"' not in top, key
+    check_sections(body)
+    for key in ('entries_format', 'entries', 'check', 'features_off'):  # after the packages: older launchers stop there
         assert f'"{key}"' not in top, key
 
 
@@ -280,8 +327,8 @@ def verify_text(text, signature, public_key):
         return False
 
 
-def make_manifest(manifest, exe, url, key, sequence=None, files=None):
-    text, body = signed_body(manifest, exe, url, int(time.time()) if sequence is None else sequence, files)
+def signed_manifest(manifest, text, body, key):
+    """launcher.json around a signed text: the unsigned fields old launchers read, and the next release's inputs."""
     signature = sign(text, key)
     assert verify_text(text, signature, key.public_key())
     out = {
@@ -291,7 +338,49 @@ def make_manifest(manifest, exe, url, key, sequence=None, files=None):
         'signed': text,
         'signature': signature,
     }
+    for section in ('entries', 'check', 'features_off'):  # kept beside the signed text: sign and amend read them
+        if manifest.get(section):
+            out[section] = manifest[section]
     return out
+
+
+def make_manifest(manifest, exe, url, key, sequence=None, files=None):
+    text, body = signed_body(manifest, exe, url, int(time.time()) if sequence is None else sequence, files)
+    return signed_manifest(manifest, text, body, key)
+
+
+def amend_manifest(manifest, key, sequence=None):
+    """The current release signed again with the manifest's packages, entries, check values and feature switches.
+
+    The launcher, the game build and the file list stay as signed; the sequence rises, so launchers take it."""
+    check_body(manifest['signed'])
+    body = json.loads(manifest['signed'])
+    body['sequence'] = max(int(time.time()), body['sequence'] + 1) if sequence is None else sequence
+    body['packages'] = [{name: package[name] for name in ('id', 'version', 'size', 'sha256', 'url')}
+                        for package in manifest['game'].get('packages', [])]
+    add_sections(body, manifest)
+    text = json.dumps(body, separators=(',', ':'), ensure_ascii=True)
+    check_body(text)
+    return signed_manifest(manifest, text, body, key)
+
+
+def take_sections(manifest, path):
+    """Replaces the manifest's entries, check values and feature switches by those of a JSON file (only the keys it has)."""
+    with open(path, encoding='utf-8') as file:
+        sections = json.load(file)
+    unknown = sorted(set(sections) - {'entries', 'check', 'features_off'})
+    if unknown:
+        raise ValueError(f'{path}: only "entries", "check" and "features_off" belong here, not {", ".join(unknown)}')
+    manifest.update(sections)
+
+
+def switch_feature(manifest, name, first=None, last=None, on=False):
+    """Puts a feature on the manifest's switched-off list (for launchers `first` to `last`), or takes it off it."""
+    switches = [switch for switch in manifest.get('features_off', []) if switch['name'] != name]
+    if not on:
+        bounds = {bound: value for bound, value in (('from', first), ('to', last)) if value}
+        switches.append({'name': name, **bounds})
+    manifest['features_off'] = switches
 
 
 def verify_file(path, public_key):
@@ -300,6 +389,10 @@ def verify_file(path, public_key):
     check_body(manifest['signed'])
     body = json.loads(manifest['signed'])
     files = f", game files {body['files_url']}" if 'files_url' in body else ', no game file list'
+    entries = ', '.join(f"{entry['name']} {entry['host']}:{entry['login']}" for entry in body.get('entries', []))
+    off = ', '.join(switch['name'] + ''.join(f" {bound} {switch[bound]}" for bound in ('from', 'to') if bound in switch)
+                    for switch in body.get('features_off', []))
+    files += f"; entries: {entries or 'none'}; features off: {off or 'none'}"
     print(f"{path}: signature {'OK' if ok else 'BAD'}; format {body['format']}, "
           f"sequence {body['sequence']} "
           f"({time.strftime('%Y-%m-%d %H:%M', time.localtime(body['sequence']))}), launcher {body['launcher_version']} "
@@ -320,8 +413,22 @@ def main():
     signing.add_argument('--launcher-exe', required=True)
     signing.add_argument('--launcher-url', required=True, help='where the exe is served: a new name per version')
     signing.add_argument('--out', required=True)
+    signing.add_argument('--sections', help='a JSON file with "entries", "check" and / or "features_off": they '
+                                            'replace the manifest\'s before signing')
     signing.add_argument('--files', help='game_files.txt from the files command (uploaded first): launchers check '
                                          'the game files against it and fetch our files')
+    amending = commands.add_parser('amend', help='sign the current release again without a new launcher: its '
+                                                 'packages, entries, check values and feature switches as the '
+                                                 'manifest now has them')
+    amending.add_argument('--key', default=DEFAULT_KEY)
+    amending.add_argument('--manifest', required=True, help='the current launcher.json, edited where it changes')
+    amending.add_argument('--out', required=True)
+    amending.add_argument('--sections', help='a JSON file with "entries", "check" and / or "features_off": they '
+                                             'replace the manifest\'s before signing')
+    amending.add_argument('--feature-off', action='append', default=[], metavar='NAME[,FROM[,TO]]',
+                          help='switch a runtime feature off, for all launchers or for versions FROM to TO')
+    amending.add_argument('--feature-on', action='append', default=[], metavar='NAME',
+                          help='take a feature off the switched-off list')
     checking = commands.add_parser('verify')
     checking.add_argument('manifest')
     checking.add_argument('--public-key', help='the public half as keygen prints it (default: the --key file\'s)')
@@ -349,8 +456,30 @@ def main():
             check_launcher(args.launcher_exe, key)
         except ValueError as refusal:
             sys.exit(f'refused: {refusal}')
-        out = make_manifest(json.load(open(args.manifest, encoding='utf-8')), args.launcher_exe, args.launcher_url, key,
-                            files=args.files)
+        manifest = json.load(open(args.manifest, encoding='utf-8'))
+        if args.sections:
+            try:
+                take_sections(manifest, args.sections)
+            except ValueError as refusal:
+                sys.exit(f'refused: {refusal}')
+        out = make_manifest(manifest, args.launcher_exe, args.launcher_url, key, files=args.files)
+        with open(args.out, 'w', encoding='utf-8', newline='\n') as file:
+            json.dump(out, file, indent=1)
+        verify_file(args.out, key.public_key())
+    elif args.command == 'amend':
+        manifest = json.load(open(args.manifest, encoding='utf-8'))
+        if args.sections:
+            try:
+                take_sections(manifest, args.sections)
+            except ValueError as refusal:
+                sys.exit(f'refused: {refusal}')
+        for name in args.feature_on:
+            switch_feature(manifest, name, on=True)
+        for switch in args.feature_off:
+            name, first, last = (switch.split(',') + ['', ''])[:3]
+            switch_feature(manifest, name, first, last)
+        key = load_key(args.key)
+        out = amend_manifest(manifest, key)
         with open(args.out, 'w', encoding='utf-8', newline='\n') as file:
             json.dump(out, file, indent=1)
         verify_file(args.out, key.public_key())

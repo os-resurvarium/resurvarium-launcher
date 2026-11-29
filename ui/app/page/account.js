@@ -62,6 +62,5 @@ export function wireAccount() {
   byId('b_sign_out').onclick = () => send('sign_out');
   byId('g_sign_out').onclick = () => send('sign_out');
   byId('g_pick').onclick = () => send('pick_folder');
-  byId('g_install').onclick = () => send('steam_install');
   byId('g_search').onclick = () => send('recheck');
 }

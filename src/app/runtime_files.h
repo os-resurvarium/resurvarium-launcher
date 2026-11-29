@@ -27,6 +27,7 @@ struct Config {
     std::string localization;
     std::string profile = "Survarium-Steam";  // the user-data folder %LOCALAPPDATA%\<profile>
     std::vector<std::filesystem::path> packages;  // mounted in this order
+    std::vector<std::string> features_off;        // runtime features the signed release switches off
     std::filesystem::path log;
 };
 

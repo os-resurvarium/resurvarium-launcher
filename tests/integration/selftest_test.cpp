@@ -86,6 +86,17 @@ int main() {
     config.log = root / L"hook_plain.log";
     Result plain = runtime_files::self_test(folder, config, core::sha256_hex(proxy));
     expect(plain.ok, "proxy self-test without packages: " + plain.detail);
+    std::string plain_log = core::read_file(root / L"hook_plain.log");
+    expect(plain_log.find("switched off") == std::string::npos, "no feature is switched off unless the release says so");
+    // the release's kill switch in the real client: the named feature's install never runs, the self-test still passes
+    config.features_off = {"victory_banner"};
+    config.log = root / L"hook_switched.log";
+    Result switched = runtime_files::self_test(folder, config, core::sha256_hex(proxy));
+    std::string switched_log = core::read_file(root / L"hook_switched.log");
+    expect(switched.ok && switched_log.find("feature 'victory_banner' is switched off by the release list") !=
+                              std::string::npos,
+           "proxy self-test with a feature switched off: " + switched.detail);
+    config.features_off.clear();
     std::string archive = "little-endian" + std::string(1024, '\0');  // the header the mount check reads
     std::ofstream(root / L"package.db", std::ios::binary) << archive;
     config.packages = {root / L"package.db"};

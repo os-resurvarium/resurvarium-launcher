@@ -52,7 +52,7 @@ int run_uninstall() {
                              L" stays as a plain Survarium.";
     TASKDIALOG_BUTTON buttons[] = {
         {1001, keep_text.c_str()},
-        {1002, L"Remove the launcher and its game folder\nOnly files the launcher made go; Steam's copy is never touched."},
+        {1002, L"Remove the launcher and its game folder\nOnly files the launcher made go; the folder the game was set up from is never touched."},
     };
     TASKDIALOGCONFIG dialog{sizeof(dialog)};
     dialog.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION;
@@ -146,6 +146,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
     }
     app.instance = instance;
     app.settings = settings::load();
+    app.trouble = reach::trouble_from(app.settings.lobby_trouble);
     app.window = window::create(instance, show);
     ui::create_view();
     HWND handle = app.window;

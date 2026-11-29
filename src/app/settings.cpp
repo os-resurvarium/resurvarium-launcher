@@ -7,6 +7,7 @@
 #include <sstream>
 #include "../core.h"
 #include "disk.h"
+#include "entries.h"
 
 namespace settings {
 
@@ -126,6 +127,12 @@ Settings load() {
         } else if (key == "site" && valid_site(value)) {
             values.site = value;
             defaults_in_file = defaults_in_file || value == DEFAULT_SITE;
+        } else if (key == "entry") {
+            values.entry = entries::valid_name(value) ? value : "auto";
+        } else if (key == "reach_probe") {
+            values.reach_probe = value == "1";
+        } else if (key == "lobby_trouble") {
+            values.lobby_trouble = value;
         } else if (key == "checked") {
             values.checked = strtoll(value.c_str(), nullptr, 10);
         } else if (key == "release_sequence") {
@@ -158,6 +165,9 @@ Result save(const Settings& values) {
     if (values.site != DEFAULT_SITE) {
         out << "site = " << values.site << "\n";
     }
+    out << "entry = " << values.entry << "\n";
+    out << "reach_probe = " << (values.reach_probe ? "1" : "0") << "\n";
+    out << "lobby_trouble = " << values.lobby_trouble << "\n";
     out << "checked = " << values.checked << "\n";
     out << "release_sequence = " << values.release_sequence << "\n";
     out << "account = " << protect(values.email, values.token) << "\n";

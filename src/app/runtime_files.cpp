@@ -76,6 +76,9 @@ std::string text(const fs::path& folder, const Config& config) {
         sprintf_s(name, "resources.%02d.db", slot++);
         out += std::string("mount = ") + name + " | " + core::narrow(package.wstring()) + "\n";
     }
+    for (const std::string& feature : config.features_off) {
+        out += "feature_off = " + feature + "\n";
+    }
     if (!config.log.empty()) {
         out += "log = " + core::narrow(config.log.wstring()) + "\n";
     }

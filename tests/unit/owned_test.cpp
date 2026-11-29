@@ -202,9 +202,10 @@ int run_tests() {
            "a list whose game file Steam's copy lacks parses");
     host.calls = 0;
     done = update::run(request_for(steam, folder, &list, "proxy v1"), hashes, host.fetch(), quiet, cancel, summary);
-    expect(!done.ok && done.problem == "steam_files" && host.calls == 0 &&
+    expect(!done.ok && done.problem == "game_files" && done.count == 1 && done.subject == "game/resources.00.db" &&
+               done.detail.find("game/resources.00.db") != std::string::npos && host.calls == 0 &&
                disk::link_count(folder / L"game" / L"resources.00.db") == 2,
-           "a game file Steam's copy lacks is never downloaded: the player's copy must be repaired");
+           "a game file the source lacks is never downloaded: it is counted and named, by path");
     std::string text = game_lines + line(archive_v2, "game/resources.00.db", "!") + rest;
     expect(file_list::parse(text, list, error), "the release's list parses");
     update::Request second = request_for(steam, folder, &list, "proxy v1");
