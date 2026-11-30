@@ -31,6 +31,27 @@ int WINAPI WinMain(_In_ HINSTANCE, _In_opt_ HINSTANCE, _In_ LPSTR command_line, 
     }
     setvbuf(stdout, nullptr, _IONBF, 0);
     log_line("stub: started with ", command_line);
+    if (std::strstr(command_line, "mixed.example")) {
+        // as the client's voice library does: warnings to stderr, a byte at a time, while the game logs in pieces
+        setvbuf(stderr, nullptr, _IONBF, 0);
+        HANDLE warner = CreateThread(nullptr, 0, [](void*) -> DWORD {
+            for (int warning = 0; warning < 300; warning++) {
+                for (const char* letter = "warning: No playback frame available\n"; *letter; letter++) {
+                    std::fputc(*letter, stderr);
+                }
+            }
+            return 0;
+        }, nullptr, 0, nullptr);
+        for (int line = 0; line < 300; line++) {
+            std::fputs("lobby <info>\t", stdout);
+            std::fputs("[00:07:18.704]\t", stdout);
+            std::fprintf(stdout, "connection_successful: %d\n", line);
+        }
+        if (warner) {
+            WaitForSingleObject(warner, 20000);
+            CloseHandle(warner);
+        }
+    }
     if (std::strstr(command_line, "hang.example")) {
         Sleep(60000);  // a stuck game: the test ends it
     }

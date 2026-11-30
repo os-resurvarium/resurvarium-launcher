@@ -6,6 +6,7 @@ set(RUNTIME_SOURCES
     ${RUNTIME_DIR}/self_test.cpp
     ${RUNTIME_DIR}/core/build.cpp
     ${RUNTIME_DIR}/core/deferred.cpp
+    ${RUNTIME_DIR}/core/diagnostics.cpp
     ${RUNTIME_DIR}/core/imports.cpp
     ${RUNTIME_DIR}/core/log.cpp
     ${RUNTIME_DIR}/core/memory.cpp

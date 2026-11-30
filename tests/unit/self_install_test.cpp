@@ -213,7 +213,10 @@ void test_chain_cleanup(const fs::path& base) {
 }  // namespace
 
 int main() {
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) {
+        std::printf("FAIL COM did not start\n");
+        return 1;
+    }
     wchar_t temp[MAX_PATH] = {};
     GetTempPathW(MAX_PATH, temp);
     fs::path root = fs::path(temp) / (L"resurvarium_self_install_test_" + std::to_wstring(GetCurrentProcessId()));

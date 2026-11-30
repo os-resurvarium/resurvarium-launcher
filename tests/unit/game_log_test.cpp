@@ -2,8 +2,10 @@
 // written, so a game that is killed leaves its log.   game_log_test <game_stub.exe>
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <set>
 #include <string>
 
 #include "../../src/app/game.h"
@@ -15,8 +17,8 @@ namespace {
 
 int failures = 0;
 
-void expect(bool ok, const char* what) {
-    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+void expect(bool ok, const std::string& what) {
+    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
     failures += ok ? 0 : 1;
 }
 
@@ -60,6 +62,26 @@ int main(int argc, char** argv) {
            "a game that ends leaves its whole log, and it got its options");
     if (clean) {
         CloseHandle(clean);
+    }
+
+    HANDLE mixed = game::start_logged(exe, "mixed.example:1", "english", log, problem);
+    expect(mixed && WaitForSingleObject(mixed, 20000) == WAIT_OBJECT_0, "the game writing warnings meanwhile ends");
+    std::string text = core::read_file(log);
+    std::set<std::string> lines;
+    for (size_t start = 0, end = 0; start < text.size(); start = end + 1) {
+        end = std::min(text.find('\n', start), text.size());
+        lines.insert(text.substr(start, end - start - (end > start && text[end - 1] == '\r' ? 1 : 0)));
+    }
+    int whole = 0;
+    for (int line = 0; line < 300; line++) {
+        whole += lines.count("lobby <info>\t[00:07:18.704]\tconnection_successful: " + std::to_string(line)) ? 1 : 0;
+    }
+    expect(whole == 300 && text.find("warning") == std::string::npos,
+           "warnings written meanwhile never cut into the game's lines (" + std::to_string(whole) + " of 300 whole)");
+    expect(contains(game::warnings_of(log), "warning: No playback frame available"),
+           "the warnings have a file of their own");
+    if (mixed) {
+        CloseHandle(mixed);
     }
 
     HANDLE stuck = game::start_logged(exe, "hang.example:1", "english", log, problem);

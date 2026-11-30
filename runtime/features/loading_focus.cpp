@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 
+#include "../core/diagnostics.h"
 #include "../core/imports.h"
 #include "../core/log.h"
 #include "../core/memory.h"
@@ -37,6 +38,7 @@ bool subsystem_activated(void* menu, void* name) {
     if (!lobby_open.exchange(true)) {
         log::line("focus while loading: the lobby is open after %llu ms, focus changes reach the game again",
                   GetTickCount64() - loading_since);
+        diagnostics::report("the lobby opened");
     }
     return game_subsystem_activated(menu, name);
 }
@@ -76,6 +78,7 @@ HWND WINAPI loading_foreground_window() {
                 (WNDPROC)SetWindowLongPtrA(game_window, GWLP_WNDPROC, (LONG_PTR)&loading_window_procedure);
             log::line("focus while loading: the game window %p is held in front until the lobby opens",
                       (void*)game_window);
+            diagnostics::report("the game window appeared");  // the renderer is up: its DLLs are loaded
         }
     }
     return game_window ? game_window : real;
@@ -90,8 +93,9 @@ void watch_foreground_window() {
 
 }  // namespace
 
-bool install(const Start&) {
+bool install(const Start& start) {
     loading_since = GetTickCount64();
+    diagnostics::remember(start.settings.game_folder);
     bool call = memory::redirect_call(LOBBY_OPEN_CALL, LOBBY_OPEN_CALL_BYTES, (void*)&subsystem_activated);
     bool jump = memory::redirect_call(LOBBY_OPEN_JUMP, LOBBY_OPEN_JUMP_BYTES, (void*)&subsystem_activated, 0xe9);
     log::line("patch 'focus while loading': lobby signals %s / %s", call ? "on" : "off", jump ? "on" : "off");

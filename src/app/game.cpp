@@ -279,6 +279,10 @@ HANDLE start(const fs::path& folder, const std::string& server, const std::strin
     return start_logged(exe_of(folder), server, language, game_log, error);
 }
 
+fs::path warnings_of(const fs::path& game_log) {
+    return game_log.parent_path() / L"game_warnings.txt";
+}
+
 HANDLE start_logged(const fs::path& exe, const std::string& server, const std::string& language,
                     const fs::path& game_log, std::string& error) {
     // The game opens a visible console unless its parent has one: a CREATE_NO_WINDOW cmd gives it a hidden one.
@@ -290,20 +294,26 @@ HANDLE start_logged(const fs::path& exe, const std::string& server, const std::s
                            L"\" -product_name=Survarium-Steam -server=" + core::widen(server) + L" -localization=" +
                            core::widen(language) +
                            L" -bugtrap_crash_marker -console -log_to_stdout -log_verbosity=info\"";
+    // stderr gets a file of its own: its writers (the voice library's and libpng's warnings, unbuffered, in pieces)
+    // would otherwise cut into the game's lines, and the launcher reads those lines after the game
     SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
     HANDLE log = CreateFileW(game_log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS,
                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE warnings = CreateFileW(warnings_of(game_log).c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     STARTUPINFOW startup{sizeof(startup)};
     startup.dwFlags = STARTF_USESTDHANDLES;
     startup.hStdOutput = log;
-    startup.hStdError = log;
+    startup.hStdError = warnings;
     PROCESS_INFORMATION process{};
     // the game gets Windows' own error mode back: the launcher keeps loader error boxes away from its self-tests
     BOOL started = CreateProcessW(system.c_str(), command.data(), nullptr, nullptr, TRUE,
                                   CREATE_NO_WINDOW | CREATE_DEFAULT_ERROR_MODE, nullptr, exe.parent_path().c_str(),
                                   &startup, &process);
-    if (log != INVALID_HANDLE_VALUE) {
-        CloseHandle(log);  // the game holds its own copy
+    for (HANDLE file : {log, warnings}) {
+        if (file != INVALID_HANDLE_VALUE) {
+            CloseHandle(file);  // the game holds its own copy
+        }
     }
     if (!started) {
         error = "cannot start the game (Windows error " + std::to_string(GetLastError()) + ")";
@@ -320,6 +330,7 @@ fs::path save_logs(const fs::path& game_log, const fs::path& logs_folder) {
     std::error_code error;
     fs::create_directories(work, error);
     CopyFileW(game_log.c_str(), (work / L"game_log.txt").c_str(), FALSE);
+    CopyFileW(warnings_of(game_log).c_str(), (work / L"game_warnings.txt").c_str(), FALSE);
     for (const wchar_t* name : {L"hook.log", L"launcher.log", L"connection.txt", L"selftest_game_log.txt"}) {
         CopyFileW((logs_folder.parent_path() / L"session" / name).c_str(), (work / name).c_str(), FALSE);
     }

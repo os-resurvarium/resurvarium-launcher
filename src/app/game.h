@@ -18,8 +18,10 @@ void close(const std::vector<DWORD>& process_ids);
 // Null with `error` when it cannot start.
 HANDLE start(const std::filesystem::path& folder, const std::string& server, const std::string& voice,
              const std::filesystem::path& game_log, std::string& error);
-// The start itself: `exe` with the game's options, its log (stdout and stderr) written to `game_log` as it is
-// produced, so a game that is killed leaves every line it logged. The handle ends when the game has.
+// The start itself: `exe` with the game's options, its log (stdout) written to `game_log` and its stderr to
+// warnings_of(game_log) as they are produced, so a game that is killed leaves every line it logged. The handle ends
+// when the game has.
+std::filesystem::path warnings_of(const std::filesystem::path& game_log);
 HANDLE start_logged(const std::filesystem::path& exe, const std::string& server, const std::string& language,
                     const std::filesystem::path& game_log, std::string& error);
 // user.cfg's text with `email` as the remembered login (account_name) and without the old account's remember token
