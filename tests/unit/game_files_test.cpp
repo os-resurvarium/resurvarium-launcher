@@ -58,7 +58,12 @@ void make_source(const fs::path& source) {
     write(source / L"game" / L"binaries" / L"x64" / L"survarium.exe", "the game");
     write(source / L"game" / L"binaries" / L"x64" / L"vostok_scaleform.dll", "its library");
     write(source / L"game" / L"launcher" / L"index-en.html", "page");
-    write(source / L"game" / L"resources" / L"sources" / L"splash_screens" / L"logo.png", "picture");
+    write(source / L"game" / L"resources" / L"sources" / L"splash_screens" / L"development_engine.png", "picture");
+    // DXVK beside the exe, as one player had it: its d3d11.dll without its dxgi.dll breaks the game's swap chain
+    write(source / L"game" / L"binaries" / L"x64" / L"d3d11.dll", "MZ DXVK d3d11");
+    write(source / L"game" / L"binaries" / L"x64" / L"d3d10core.dll", "MZ DXVK d3d10core");
+    write(source / L"game" / L"binaries" / L"x64" / L"survarium_d3d11.log", "DXVK log");
+    write(source / L"game" / L"launcher" / L"public" / L"mine.css", "the player's own style");
     // not the game's
     write(source / L"my project" / L"src" / L"main.cpp", "int main() {}");
     write(source / L"my project" / L".git" / L"objects" / L"ab" / L"cdef", "object");
@@ -73,14 +78,17 @@ void make_source(const fs::path& source) {
 void test_layout(const fs::path& root) {
     for (const char* path : {"launcher.cfg", "survarium_install_script.vdf", "uninstall.sus", "game/resources.00.db",
                              "game/resources.75.db", "GAME/Resources.07.DB", "game/binaries/x64/survarium.exe",
-                             "game/binaries/x64/BattlEye/EULA.txt", "game/launcher/public/a.css",
-                             "game/resources/sources/splash_screens/logo.png"}) {
+                             "game/binaries/x64/BattlEye/EULA.txt", "game/launcher/public/style.css",
+                             "game/resources/sources/splash_screens/development_engine.png"}) {
         expect(owned::game_path(path), std::string("the game's: ") + path);
     }
     for (const char* path : {"notes.txt", "backup.zip", "my project/src/main.cpp", "gameplay/drops.options",
                              "projects/a", "player_input_stats/x", "game/my save.txt", "game/mods/readme.txt",
                              "game/resources.7.db", "game/resources.100.db", "game/resources.aa.db",
-                             "game/resources.00.db.bak", "launcher.cfg.bak", "game/binariesx/a", "resources.00.db"}) {
+                             "game/resources.00.db.bak", "launcher.cfg.bak", "game/binariesx/a", "resources.00.db",
+                             "game/binaries/x64/d3d11.dll", "game/binaries/x64/dxgi.dll", "game/binaries/x64/d3d9.dll",
+                             "game/binaries/x64/dxvk.conf", "game/binaries/x64/survarium_d3d11.log",
+                             "game/launcher/public/a.css", "game/resources/sources/x.png", "game/resources.76.db"}) {
         expect(!owned::game_path(path), std::string("not the game's: ") + path);
     }
     fs::path source = root / L"Mixed";
@@ -90,7 +98,7 @@ void test_layout(const fs::path& root) {
         found += entry.path + (entry.keep ? "(keep) " : " ");
     }
     expect(found == "game/binaries/x64/survarium.exe game/binaries/x64/vostok_scaleform.dll game/launcher/index-en.html "
-                    "game/resources.00.db game/resources.01.db game/resources/sources/splash_screens/logo.png "
+                    "game/resources.00.db game/resources.01.db game/resources/sources/splash_screens/development_engine.png "
                     "launcher.cfg(keep) survarium_install_script.vdf uninstall.sus ",
            "from a folder with the game and other things, exactly the game's files are taken: " + found);
 }
@@ -118,6 +126,11 @@ void test_setup_takes_the_game_only(const fs::path& root) {
                " files): " + done.detail);
     expect(present(source / L"notes.txt") && present(source / L"my project" / L"src" / L"main.cpp"),
            "the folder it was built from still has everything");
+    expect(!present(folder / L"game" / L"binaries" / L"x64" / L"d3d11.dll") &&
+               !present(folder / L"game" / L"binaries" / L"x64" / L"survarium_d3d11.log"),
+           "DXVK's d3d11.dll and its log beside the exe stay out (they are on no list of the game's files)");
+    expect(summary.note.find("differ in size from the final release's") != std::string::npos,
+           "game files of another size are taken and named in the log: " + summary.note);
 }
 
 // The state an older launcher left: files that are not the game's, in the game folder and in its record.
@@ -364,7 +377,8 @@ void test_the_launchers_own_files(const fs::path& root) {
         for (const std::string& file : own) {
             all_kept = all_kept && present(folder / fs::u8path(file)) && record.files.count(file) == 1;
         }
-        expect(again.ok && summary.taken_out == 0 && summary.left == 0 && summary.note.empty() && all_kept,
+        expect(again.ok && summary.taken_out == 0 && summary.left == 0 &&
+                   summary.note.find("not the game's") == std::string::npos && all_kept,
                "update " + std::to_string(round) + ": each stays in the folder and in the record (" +
                    std::to_string(summary.taken_out) + " taken out, " + std::to_string(summary.left) + " left) " +
                    again.detail + summary.note);

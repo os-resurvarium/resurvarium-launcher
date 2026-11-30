@@ -34,6 +34,8 @@ sys.path.insert(0, os.path.join(REPO, 'tools'))
 import release  # noqa: E402  (the layout rule, read from src/app/layout.h)
 
 OLD_TAG = 'v1.2.1'
+RELEASED = 'v1.3.0'  # the released 1.3.0; its version commit when the tag is not in this clone
+RELEASED_COMMIT = '642fdf5'
 MARKER = 'resurvarium_replica_test.txt'  # the root is ours only with this file in it
 SAMPLE = ('game/binaries/x64/survarium.exe', 'game/binaries/x64/vostok_scaleform.dll', 'launcher.cfg',
           'uninstall.sus', 'game/resources.53.db', 'game/resources.12.db')
@@ -87,7 +89,9 @@ def listing(folder, game_files, hashed=True):
                 name = f'{relative}/{entry.name}' if relative else entry.name
                 info = entry.stat(follow_symlinks=False)
                 kind = 'link' if is_link(entry) else 'dir' if entry.is_dir(follow_symlinks=False) else 'file'
-                row = (kind, info.st_size if kind == 'file' else 0, info.st_mtime_ns, info.st_file_attributes)
+                # a folder's time is left out: NTFS updates it late; what a folder holds is listed entry by entry
+                row = (kind, info.st_size if kind == 'file' else 0, info.st_mtime_ns if kind == 'file' else 0,
+                       info.st_file_attributes)
                 if kind == 'link':
                     row += (os.readlink(entry.path),)
                 elif kind == 'file' and hashed and (name not in game_files or name in SAMPLE):
@@ -145,22 +149,24 @@ def run_driver(driver, *arguments):
     return done.returncode, lines
 
 
-def build_old(build, driver_source):
-    """Launcher 1.2.1's logic from its tag, with this driver beside it (needs the build tools in the environment)."""
-    tree = os.path.join(build, 'replica_' + OLD_TAG)
+def build_old(build, driver_source, ref=OLD_TAG):
+    """An older launcher's logic from its tag or commit, with this driver beside it (a tree that has its own driver keeps
+    it). Needs the build tools in the environment."""
+    tree = os.path.join(build, 'replica_' + ref)
     driver = os.path.join(tree, 'build', 'replica_driver.exe')
     if os.path.isfile(driver):
         return driver
     shutil.rmtree(tree, ignore_errors=True)
     os.makedirs(tree)
-    archive = subprocess.run(['git', '-C', REPO, 'archive', OLD_TAG], capture_output=True, check=True).stdout
+    archive = subprocess.run(['git', '-C', REPO, 'archive', ref], capture_output=True, check=True).stdout
     subprocess.run(['tar', '-x', '-C', tree], input=archive, check=True)
     shutil.copytree(os.path.join(REPO, 'third_party', 'webview2'), os.path.join(tree, 'third_party', 'webview2'))
-    os.makedirs(os.path.join(tree, 'tests', 'replica'), exist_ok=True)
-    shutil.copy(driver_source, os.path.join(tree, 'tests', 'replica'))
-    with open(os.path.join(tree, 'CMakeLists.txt'), 'a', encoding='utf-8') as file:
-        file.write('\nadd_executable(replica_driver tests/replica/replica_driver.cpp)\n'
-                   'target_link_libraries(replica_driver PRIVATE launcher_logic)\n')
+    if not os.path.isfile(os.path.join(tree, 'tests', 'replica', 'replica_driver.cpp')):
+        os.makedirs(os.path.join(tree, 'tests', 'replica'), exist_ok=True)
+        shutil.copy(driver_source, os.path.join(tree, 'tests', 'replica'))
+        with open(os.path.join(tree, 'CMakeLists.txt'), 'a', encoding='utf-8') as file:
+            file.write('\nadd_executable(replica_driver tests/replica/replica_driver.cpp)\n'
+                       'target_link_libraries(replica_driver PRIVATE launcher_logic)\n')
     subprocess.run(['cmake', '-G', 'Ninja', '-S', tree, '-B', os.path.join(tree, 'build'),
                     '-DCMAKE_BUILD_TYPE=Release'], check=True, capture_output=True)
     subprocess.run(['cmake', '--build', os.path.join(tree, 'build'), '--target', 'replica_driver'], check=True,
@@ -222,6 +228,10 @@ def make_source(game, source, outside):
     foreign['backup_2025.zip'] = path
     # foreign folders inside game\
     put('game/mods/better_textures/readme.txt', b'a mod')
+    # DXVK beside survarium.exe as one player had it: its d3d11.dll without its dxgi.dll makes the game's
+    # CreateSwapChain fail with E_NOINTERFACE; DXVK's log lands in the working folder
+    for name in ('d3d11.dll', 'd3d10core.dll', 'survarium_d3d11.log', 'dxvk.conf'):
+        put(f'game/binaries/x64/{name}', b'MZ DXVK stand-in: ' + name.encode())
     put('game/screenshots/shot_0001.png', b'\x89PNG shot')
     put('game/my save.txt', b'beside the archives')
     put('game/mods/old/deep.txt', b'deep inside game')
@@ -285,6 +295,9 @@ def main():
     new_driver = os.path.join(os.path.abspath(args.build), 'replica_driver.exe')
     proxy = os.path.join(os.path.abspath(args.build), 'proxy', 'vostok_scaleform.dll')
     old_driver = build_old(os.path.abspath(args.build), os.path.join(HERE, 'replica_driver.cpp'))
+    tags = subprocess.run(['git', '-C', REPO, 'tag', '--list', RELEASED], capture_output=True, text=True).stdout.split()
+    released_driver = build_old(os.path.abspath(args.build), os.path.join(HERE, 'replica_driver.cpp'),
+                                RELEASED if tags else RELEASED_COMMIT)
 
     game_before = listing(game, set(), hashed=False)
     links_before = {relative: os.stat(os.path.join(game, relative)).st_nlink for relative in game_files}
@@ -292,13 +305,14 @@ def main():
     outside = os.path.join(root, 'Outside')
     upgraded = os.path.join(root, 'Upgraded', 'Survarium')
     fresh = os.path.join(root, 'Fresh', 'Survarium')
-    for folder in (upgraded, fresh):
+    released = os.path.join(root, 'Released130', 'Survarium')
+    for folder in (upgraded, fresh, released):
         assert os.path.normcase(folder) != os.path.normcase(os.path.join(os.path.splitdrive(game)[0] + os.sep,
                                                                          'Resurvarium', 'Survarium'))
     try:
         write(os.path.join(root, MARKER), b'tests/replica/replica.py: removed at the end of every run\n')
         linked, foreign, held, long_paths, near_limit, made_symlink = make_source(game, source, outside)
-        expected_game = {relative for relative, _ in release.game_files(source, release.SKIPPED)}
+        expected_game = {name for name, _, _ in release.read_known() if os.path.isfile(os.path.join(source, name))}
         sentinel = os.path.join(outside, 'sentinel.txt')
         print(f'== a. the source: {len(linked)} game files linked from {game}, {len(foreign)} foreign files '
               f'({len(long_paths)} with paths of 260 characters or more, the longest {max(map(len, long_paths))}), '
@@ -367,8 +381,19 @@ def main():
         expect(code == 0, 'the game starts from it (self-test)')
         unchanged('after the fresh setup')
 
+        print('== e. the released 1.3.0 fresh over the same source, then this tree over its folder')
+        dxvk = {f'game/binaries/x64/{name}' for name in ('d3d11.dll', 'd3d10core.dll', 'survarium_d3d11.log', 'dxvk.conf')}
+        code, lines = run_driver(released_driver, 'update', source, released, proxy, os.path.join(root, 'hashes_130.txt'))
+        expect(code == 0 and dxvk <= files_in(released),
+               f'1.3.0 takes DXVK\'s files beside survarium.exe into its folder: {sorted(dxvk & files_in(released))}')
+        code, lines = run_driver(new_driver, 'update', source, released, proxy, os.path.join(root, 'hashes_131.txt'))
+        expect(code == 0 and files_in(released) == expected_game | own and not dxvk & files_in(released) and
+               recorded(released) == expected_game | own - {LAUNCHER_OWN['RECORD']},
+               'this tree takes them out of that folder (the source still has them): exactly the game\'s files are left')
+        unchanged('after 1.3.0 and this tree over its folder')
+
         print('== f. uninstall')
-        for folder in (upgraded, fresh):
+        for folder in (upgraded, fresh, released):
             code, lines = run_driver(new_driver, 'uninstall', folder)
             expect(code == 0 and not os.path.exists(folder), f'{folder} is gone, nothing kept')
         unchanged('after both uninstalls')

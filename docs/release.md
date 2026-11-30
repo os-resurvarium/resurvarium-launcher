@@ -80,11 +80,18 @@ The launcher takes from the folder it builds from only what is the game's, and n
 read, linked, copied or recorded:
 
 - **with a signed file list**: exactly the files the list names;
-- **without one**: the layout every 0.69d install has (`src/app/owned.cpp`, `game_path`): `launcher.cfg`,
-  `survarium_install_script.vdf` and `uninstall.sus` at the top, `game/resources.NN.db`, and what lies under
-  `game/binaries`, `game/launcher` and `game/resources`. `release.py files` lists by the same rule.
+- **without one**: exactly the 124 files of the final install, by name (`src/app/known_files.h`, with their sizes and
+  SHA-256). The list comes from Steam's own depot manifest of the final build (app 355840, build 8244333, depot
+  355841, manifest 1863142637800169028); `release.py known --manifest <Steam>/depotcache/355841_1863142637800169028.manifest
+  --game <installed game folder>` writes it again, checking every installed file against the manifest's size and
+  SHA-1 before it takes its SHA-256, and stops at the first that does not match. A listed file of another size is
+  still taken (it is the player's game) and named in the log; an unlisted one never is, so a wrapper DLL beside
+  `survarium.exe` (a DXVK `d3d11.dll`, which makes the game's swap chain fail with E_NOINTERFACE without its
+  `dxgi.dll`) stays out of the launcher's folder. `release.py files` still looks at the layout of a clean install
+  (`launcher.cfg`, `survarium_install_script.vdf` and `uninstall.sus` at the top, `game/resources.NN.db`, and what lies
+  under `game/binaries`, `game/launcher` and `game/resources`).
 
-A game folder that an older launcher (up to 1.2.1) filled with other files that lay beside the game is put right at
+A game folder that an older launcher (up to 1.3.0) filled with other files that lay beside the game is put right at
 the next check: such a file, or an unfinished part of one, leaves the launcher's folder only when the folder it was
 built from still holds it (as the same file under its own name: a hard link whose link count shows the second name,
 or as a copy with the same bytes); otherwise it stays where it is and is only taken out of the launcher's record.

@@ -91,8 +91,9 @@ def launcher_path(relative):
     return lower in LAYOUT['LAUNCHER_FILES'] or lower.endswith(tuple(LAYOUT['LAUNCHER_ENDINGS']))
 
 
-def game_path(relative):
-    """One of the game's own files by the layout every 0.69d install has (owned::game_path, the same rule)."""
+def layout_path(relative):
+    """In the places of the layout every 0.69d install has (layout.h): what `files` and `known` look at in a clean
+    install. Not the launcher's rule: that is the exact list of known_files.h (game_path)."""
     lower = relative.lower()
     if launcher_path(lower) and lower != LAYOUT['PROXY']:
         return False
@@ -101,16 +102,119 @@ def game_path(relative):
             or (archive is not None and int(archive[1]) <= LAYOUT['LAST_ARCHIVE']))
 
 
+KNOWN_H = os.path.join(HERE, '..', 'src', 'app', 'known_files.h')
+KNOWN_LINE = re.compile(r'\{"([^"]+)", (\d+), "([0-9a-f]{64})"\}')
+
+
+def read_known(path=KNOWN_H):
+    """The files of the final install as src/app/known_files.h lists them: [(path, size, sha256)]."""
+    with open(path, encoding='utf-8') as file:
+        return [(name, int(size), sha256) for name, size, sha256 in KNOWN_LINE.findall(file.read())]
+
+
+KNOWN = {name.lower(): (name, size, sha256) for name, size, sha256 in (read_known() if os.path.exists(KNOWN_H) else [])}
+
+
+def game_path(relative):
+    """One of the game's own files: on the exact list of the final install's files (owned::game_path, the same rule)."""
+    lower = relative.lower()
+    return lower in KNOWN and (not launcher_path(lower) or lower == LAYOUT['PROXY'])
+
+
 def game_files(folder, skipped):
-    """The game's own files in a folder: whatever else lies there (notes, tools, other projects) is never listed."""
+    """The game's files in a clean install by the layout: whatever else lies there (notes, tools, other projects) is
+    never listed."""
     found = []
     for root, _, names in os.walk(folder):
         for name in names:
             full = os.path.join(root, name)
             relative = os.path.relpath(full, folder).replace(os.sep, '/')
-            if game_path(relative) and not any(fnmatch.fnmatch(relative, pattern) for pattern in skipped):
+            if layout_path(relative) and not any(fnmatch.fnmatch(relative, pattern) for pattern in skipped):
                 found.append((relative, full))
     return sorted(found)
+
+
+STEAM_PAYLOAD_MAGIC = 0x71F617D0  # a depot manifest's ContentManifestPayload section
+STEAM_DIRECTORY_FLAG = 64
+
+
+def protobuf_fields(data):
+    """(field number, value) of a protobuf message: varints as int, length-delimited values as bytes."""
+    def varint(at):
+        value, shift = 0, 0
+        while True:
+            byte = data[at]
+            at += 1
+            value |= (byte & 0x7F) << shift
+            if not byte & 0x80:
+                return value, at
+            shift += 7
+
+    at = 0
+    while at < len(data):
+        key, at = varint(at)
+        wire = key & 7
+        if wire == 0:
+            value, at = varint(at)
+        elif wire == 2:
+            length, at = varint(at)
+            value, at = data[at:at + length], at + length
+        elif wire in (1, 5):
+            size = 8 if wire == 1 else 4
+            value, at = data[at:at + size], at + size
+        else:
+            raise Refused(f'a depot manifest field of wire type {wire}')
+        yield key >> 3, value
+
+
+def steam_manifest_files(path):
+    """The files a Steam depot manifest installs: [(name as Steam has it, '/' between folders, size, SHA-1)]."""
+    with open(path, 'rb') as file:
+        data = file.read()
+    magic, length = struct.unpack_from('<II', data, 0)
+    require(magic == STEAM_PAYLOAD_MAGIC, f'{path}: not a depot manifest payload ({magic:#x})')
+    found = []
+    for number, mapping in protobuf_fields(data[8:8 + length]):
+        if number != 1:  # FileMapping
+            continue
+        values = dict(protobuf_fields(mapping))
+        if values.get(3, 0) & STEAM_DIRECTORY_FLAG or 1 not in values:
+            continue
+        name = values[1].decode('utf-8').replace('\\', '/')
+        require(safe_path(name), f'{path}: {name!r} is no safe path')
+        found.append((name, values.get(2, 0), values.get(5, b'').hex()))
+    return sorted(found)
+
+
+def sha1_file(path):
+    digest = hashlib.sha1()
+    with open(path, 'rb') as file:
+        for chunk in iter(lambda: file.read(4 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def make_known(manifest, folder, out=KNOWN_H, origin=''):
+    """src/app/known_files.h: the files of Steam's depot manifest of the final build, each checked in `folder` (only
+    read) against Steam's size and SHA-1 before its SHA-256 is taken. One that does not match stops it."""
+    entries = []
+    for name, size, sha1 in steam_manifest_files(manifest):
+        full = os.path.join(folder, *name.split('/'))
+        require(os.path.isfile(full) and os.path.getsize(full) == size and sha1_file(full) == sha1,
+                f'{full} is not the file Steam lists (size {size}, SHA-1 {sha1}): nothing written')
+        entries.append((name, size, sha256_file(full)))
+    require(any(name.lower() == EXE for name, _, _ in entries), f'{manifest}: no {EXE}')
+    lines = [f'    {{"{name}", {size}, "{sha256}"}},' for name, size, sha256 in entries]
+    text = ('// The files of the final Survarium install (0.69d): the launcher takes these into its game folder, by\n'
+            '// exact name, and nothing else. Generated by tools/release.py known from Steam\'s depot manifest, each\n'
+            f'// file checked against its SHA-1 there; do not edit. Source: {origin or os.path.basename(manifest)}.\n'
+            '#pragma once\n\nnamespace known_files {\n\nstruct File {\n    const char* path;\n    long long size;\n'
+            '    const char* sha256;\n};\n\n// clang-format off\nconstexpr File FILES[] = {\n' + '\n'.join(lines) +
+            '\n};\n// clang-format on\n\n}  // namespace known_files\n')
+    with open(out, 'w', encoding='utf-8', newline='\n') as file:
+        file.write(text)
+    print(f'{len(entries)} files -> {out}')
+    return entries
 
 
 def make_files(folder, base, out, skipped=SKIPPED, kept=KEPT, ours=(), removed=()):
@@ -551,6 +655,10 @@ def main():
     checking.add_argument('manifest')
     checking.add_argument('--public-key', help='the public half as keygen prints it (default: the --key file\'s)')
     checking.add_argument('--key', default=DEFAULT_KEY)
+    knowing = commands.add_parser('known', help="src/app/known_files.h from Steam's depot manifest of the final build")
+    knowing.add_argument('--manifest', required=True, help='<Steam>/depotcache/<depot>_<manifest id>.manifest')
+    knowing.add_argument('--game', required=True, help='the installed game folder (only read): each file checked')
+    knowing.add_argument('--origin', default='', help='where the list came from, for the header (depot, manifest, build)')
     listing = commands.add_parser('files')
     listing.add_argument('--game', required=True, help='a clean game folder (the one with launcher.cfg)')
     listing.add_argument('--base', required=True, help='https address the upload folder is served from, ending in /')
@@ -566,6 +674,8 @@ def main():
         keygen(args.key)
     elif args.command == 'protect':
         protect(args.key)
+    elif args.command == 'known':
+        make_known(args.manifest, args.game, origin=args.origin)
     elif args.command == 'files':
         make_files(args.game, args.base, args.out, SKIPPED + args.skip, ours=args.ours, removed=args.removed)
     elif args.command == 'sign':

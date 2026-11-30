@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives import serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 
 BASE = 'https://dl.example.org/game/'
+BACKSLASH = chr(92)
 PASSPHRASE = 'correct horse battery staple'  # TEST ONLY
 
 
@@ -83,13 +84,15 @@ class Files(unittest.TestCase):
         """The cases of the launcher's own test (tests/unit/game_files_test.cpp): both sides keep one rule."""
         for path in ('launcher.cfg', 'survarium_install_script.vdf', 'uninstall.sus', 'game/resources.00.db',
                      'game/resources.75.db', 'GAME/Resources.07.DB', 'game/binaries/x64/survarium.exe',
-                     'game/binaries/x64/BattlEye/EULA.txt', 'game/launcher/public/a.css',
-                     'game/resources/sources/splash_screens/logo.png'):
+                     'game/binaries/x64/BattlEye/EULA.txt', 'game/binaries/x64/BattlEye/Install_BattlEye.bat',
+                     'game/launcher/public/style.css', 'game/resources/sources/splash_screens/development_engine.png'):
             self.assertTrue(release.game_path(path), path)
         for path in ('notes.txt', 'backup.zip', 'my project/src/main.cpp', 'gameplay/drops.options', 'projects/a',
                      'player_input_stats/x', 'game/my save.txt', 'game/mods/readme.txt', 'game/resources.7.db',
                      'game/resources.100.db', 'game/resources.aa.db', 'game/resources.00.db.bak', 'launcher.cfg.bak',
-                     'game/binariesx/a', 'resources.00.db', 'game/resources.76.db', 'game/resources.99.db'):
+                     'game/binariesx/a', 'resources.00.db', 'game/resources.76.db', 'game/resources.99.db',
+                     'game/binaries/x64/d3d11.dll', 'game/binaries/x64/dxgi.dll', 'game/binaries/x64/dxvk.conf',
+                     'game/binaries/x64/survarium_d3d11.log', 'game/launcher/public/a.css', 'game/resources/x.png'):
             self.assertFalse(release.game_path(path), path)
         # the launcher's own files are never listed as the game's; the proxy carries the game DLL's own name
         for path in release.LAYOUT['LAUNCHER_FILES']:
@@ -146,6 +149,70 @@ class Files(unittest.TestCase):
                 release.make_files(self.game, BASE, self.out, removed=[bad])
         self.assertTrue(release.safe_path('game/a b.db'))
         self.assertFalse(release.safe_path('game//a'))
+
+
+def protobuf(*fields):
+    """A protobuf message of (number, int or bytes) fields, as Steam's depot manifests are written."""
+    def varint(value):
+        out = b''
+        while True:
+            byte, value = value & 0x7F, value >> 7
+            out += bytes([byte | (0x80 if value else 0)])
+            if not value:
+                return out
+    message = b''
+    for number, value in fields:
+        if isinstance(value, int):
+            message += varint(number << 3) + varint(value)
+        else:
+            message += varint(number << 3 | 2) + varint(len(value)) + value
+    return message
+
+
+class KnownFiles(unittest.TestCase):
+    """release.py known: the launcher's list of the game's files from Steam's depot manifest."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.game = os.path.join(self.folder.name, 'Survarium')
+        self.files = {'game/binaries/x64/survarium.exe': b'the exe', 'launcher.cfg': b'language 1'}
+        mappings = []
+        for name, data in self.files.items():
+            write(os.path.join(self.game, *name.split('/')), data)
+            steam_name = name.replace('/', BACKSLASH).encode()  # Steam's names use backslashes
+            mappings.append((1, protobuf((1, steam_name), (2, len(data)), (3, 0), (5, hashlib.sha1(data).digest()))))
+        mappings.append((1, protobuf((1, b'game' + BACKSLASH.encode() + b'binaries'), (2, 0), (3, 64))))  # a folder
+        payload = protobuf(*mappings)
+        self.manifest = os.path.join(self.folder.name, '1_2.manifest')
+        with open(self.manifest, 'wb') as file:
+            file.write(struct.pack('<II', release.STEAM_PAYLOAD_MAGIC, len(payload)) + payload + b'signature section')
+        self.out = os.path.join(self.folder.name, 'known_files.h')
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def test_the_list_comes_from_the_manifest_and_is_read_back_alike(self):
+        write(os.path.join(self.game, 'game', 'binaries', 'x64', 'd3d11.dll'), b'not from Steam')
+        entries = release.make_known(self.manifest, self.game, self.out, origin='depot 1, manifest 2')
+        self.assertEqual([name for name, _, _ in entries], ['game/binaries/x64/survarium.exe', 'launcher.cfg'])
+        self.assertEqual(release.read_known(self.out), entries)
+        self.assertEqual(entries[0][2], hashlib.sha256(b'the exe').hexdigest())
+        with open(self.out, encoding='utf-8') as file:
+            self.assertIn('depot 1, manifest 2', file.read())
+
+    def test_a_file_that_is_not_steams_stops_it(self):
+        write(os.path.join(self.game, 'launcher.cfg'), b'language 2')  # same size, other bytes
+        with self.assertRaises(release.Refused):
+            release.make_known(self.manifest, self.game, self.out)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_the_built_in_list_is_the_final_install(self):
+        known = release.read_known()
+        self.assertEqual(len(known), 124)
+        self.assertEqual(len({name.lower() for name, _, _ in known}), 124)
+        self.assertTrue(all(release.safe_path(name) for name, _, _ in known))
+        self.assertIn(('game/binaries/x64/survarium.exe', 13386392,
+                       '1e1ae04dc981fc4f5734c56559fb0f2e0e74c787bcc53ebbfdc233f440d65448'), known)
 
 
 class RealChecks(unittest.TestCase):

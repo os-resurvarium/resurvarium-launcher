@@ -1,12 +1,12 @@
-// What may be in the launcher's own game folder, defined once: the game's files by the layout every 0.69d install
-// has, and the launcher's own files. owned.cpp classifies by these lists and tools/release.py reads them from this
-// file, so each stays a plain list (string literals or the names of the constants above it, no comments inside).
+// What may be in the launcher's own game folder: the game's files (exactly those of known_files.h) and the launcher's
+// own files, defined here. owned.cpp classifies by these lists and tools/release.py reads them from this file, so each
+// stays a plain list (string literals or the names of the constants above it, no comments inside).
 #pragma once
 
 namespace layout {
 
-// The game's: these at the top, game/resources.NN.db up to the last shipped archive, and what lies under
-// game/<folder>/, except the launcher's own files below.
+// Where a clean install keeps the game's files (release.py looks there for `files`): these at the top,
+// game/resources.NN.db up to the last shipped archive, and what lies under game/<folder>/.
 constexpr const char* GAME_TOP_FILES[] = {"launcher.cfg", "survarium_install_script.vdf", "uninstall.sus"};
 constexpr const char* GAME_FOLDERS[] = {"binaries", "launcher", "resources"};
 constexpr int LAST_ARCHIVE = 75;  // resources.76.db and up are the runtime's package slots: mounted, never files

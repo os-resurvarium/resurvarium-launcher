@@ -348,6 +348,25 @@ std::vector<std::string> not_the_games(const owned::Record& record, const file_l
     return paths;
 }
 
+// Game files whose size is not the final release's are still the player's game and are taken; the log names them.
+// shortcut: compares sizes only (hashing 22 GB at every update is too slow), until a signed file list is published.
+void note_changed_game_files(const file_list::List& wanted, Summary& summary) {
+    int changed = 0;
+    std::string first;
+    for (const file_list::Entry& entry : wanted.entries) {
+        long long expected = owned::known_size(entry.path);
+        if (entry.kind == file_list::Kind::game && !entry.keep && expected >= 0 && entry.size != expected) {
+            first = first.empty() ? entry.path : first;
+            changed++;
+        }
+    }
+    if (changed) {
+        summary.note += (summary.note.empty() ? "" : "; ") + std::to_string(changed) +
+                        " game files differ in size from the final release's, the first " + first +
+                        ": taken as they are";
+    }
+}
+
 // Unfinished parts no record names, of files that are not the game's: an older launcher whose setup failed before it
 // wrote its record left them (1.2.1 when a link could not be made). Each is the launcher's own file by its name.
 std::vector<std::string> stray_parts(const fs::path& folder, const file_list::List& wanted, const owned::Record& record) {
@@ -537,6 +556,9 @@ Result run(const Request& request, files::Hashes& hashes, const staging::Fetch& 
     }
     std::map<std::string, const Extra*> extra_of;
     file_list::List wanted = wanted_files(request, extra_of);
+    if (!request.list) {
+        note_changed_game_files(wanted, summary);
+    }
     std::vector<std::string> foreign = not_the_games(record, wanted);
     for (const std::string& path : stray_parts(request.folder, wanted, record)) {
         foreign.push_back(path);

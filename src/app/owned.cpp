@@ -5,11 +5,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cwctype>
+#include <map>
 #include <sstream>
 
 #include "../core.h"
 #include "disk.h"
 #include "files.h"
+#include "known_files.h"
 #include "layout.h"
 #include "staging.h"
 
@@ -37,23 +39,6 @@ std::string lowered(std::string text) {
 
 bool ends_with(const std::string& text, const std::string& tail) {
     return text.size() >= tail.size() && text.compare(text.size() - tail.size(), tail.size(), tail) == 0;
-}
-
-// what a played install collects (in step with release.py's SKIPPED)
-bool skipped(const std::string& path) {
-    std::string lower = lowered(path);
-    return lower == "game_log.txt" || lower.rfind("survarium_logs/", 0) == 0 || lower.rfind("temp/", 0) == 0 ||
-           ends_with(lower, ".bat") || ends_with(lower, ".vbs");
-}
-
-// NN of game/resources.NN.db (two digits), else -1
-int archive_number(const std::string& lower) {
-    const std::string start = "game/resources.";
-    bool archive = lower.size() == start.size() + 5 && lower.rfind(start, 0) == 0 &&
-                   lower.compare(start.size() + 2, 3, ".db") == 0 &&
-                   std::isdigit(static_cast<unsigned char>(lower[start.size()])) &&
-                   std::isdigit(static_cast<unsigned char>(lower[start.size() + 1]));
-    return archive ? (lower[start.size()] - '0') * 10 + (lower[start.size() + 1] - '0') : -1;
 }
 
 std::wstring comparable(const fs::path& folder) {
@@ -180,67 +165,45 @@ bool launcher_path(const std::string& relative) {
     return false;
 }
 
-bool game_path(const std::string& relative) {
-    std::string lower = lowered(relative);
-    if (launcher_path(lower) && lower != layout::PROXY) {
-        return false;
-    }
-    for (const char* top : layout::GAME_TOP_FILES) {
-        if (lower == top) {
-            return true;
-        }
-    }
-    for (const char* folder : layout::GAME_FOLDERS) {
-        std::string prefix = std::string("game/") + folder + "/";
-        if (lower.rfind(prefix, 0) == 0) {
-            return true;
-        }
-    }
-    int archive = archive_number(lower);
-    return archive >= 0 && archive <= layout::LAST_ARCHIVE;
-}
-
 namespace {
 
-void add_game_file(const fs::path& source, const fs::path& file, std::vector<file_list::Entry>& entries) {
-    std::error_code error;
-    std::string relative = core::narrow(fs::relative(file, source, error).wstring());
-    std::replace(relative.begin(), relative.end(), '\\', '/');
-    if (error || !file_list::safe_path(relative) || skipped(relative) || !game_path(relative)) {
-        return;
-    }
-    file_list::Entry entry;
-    entry.path = relative;
-    entry.size = files::size_of(file);
-    entry.keep = relative == "launcher.cfg";
-    entries.push_back(entry);
+// The final install's files by their lower-case names, built once.
+const std::map<std::string, const known_files::File*>& known() {
+    static const std::map<std::string, const known_files::File*> by_name = [] {
+        std::map<std::string, const known_files::File*> names;
+        for (const known_files::File& file : known_files::FILES) {
+            names[lowered(file.path)] = &file;
+        }
+        return names;
+    }();
+    return by_name;
 }
 
 }  // namespace
 
+bool game_path(const std::string& relative) {
+    std::string lower = lowered(relative);
+    return known().count(lower) > 0 && (!launcher_path(lower) || lower == layout::PROXY);
+}
+
+long long known_size(const std::string& relative) {
+    auto found = known().find(lowered(relative));
+    return found == known().end() ? -1 : found->second->size;
+}
+
 std::vector<file_list::Entry> walk(const fs::path& source) {
     std::vector<file_list::Entry> entries;
-    std::error_code error;
-    for (const char* top : layout::GAME_TOP_FILES) {
-        fs::path file = source / top;
-        if (fs::is_regular_file(file, error)) {
-            add_game_file(source, file, entries);
+    for (const known_files::File& known_file : known_files::FILES) {
+        fs::path file = (source / fs::u8path(known_file.path)).make_preferred();
+        std::error_code error;
+        if (!fs::is_regular_file(file, error)) {
+            continue;
         }
-    }
-    // game/ itself: its archives, never its other files or folders
-    for (auto item = fs::directory_iterator(source / L"game", error); !error && item != fs::end(item);
-         item.increment(error)) {
-        if (item->is_regular_file(error)) {
-            add_game_file(source, item->path(), entries);
-        }
-    }
-    for (const char* folder : layout::GAME_FOLDERS) {
-        for (auto item = fs::recursive_directory_iterator(source / L"game" / folder, error);
-             !error && item != fs::end(item); item.increment(error)) {
-            if (item->is_regular_file(error)) {
-                add_game_file(source, item->path(), entries);
-            }
-        }
+        file_list::Entry entry;
+        entry.path = known_file.path;
+        entry.size = files::size_of(file);
+        entry.keep = entry.path == "launcher.cfg";
+        entries.push_back(entry);
     }
     std::sort(entries.begin(), entries.end(),
               [](const file_list::Entry& left, const file_list::Entry& right) { return left.path < right.path; });
