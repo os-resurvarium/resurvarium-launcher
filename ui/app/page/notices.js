@@ -83,7 +83,8 @@ export function updateRows(state, language) {
   const update = state.update || {};
   const updating = Boolean((update.launcher || {}).busy || (update.mods || {}).busy);
   const running = state.phase === 'running';
-  const rows = [...releaseRows(update), ...connectionRows(state), ...sourceRows(state, language)];
+  const install = state.install ? [{key: 'install_' + state.install, warn: true, cmd: 'open_logs', button: 'logs'}] : [];
+  const rows = [...releaseRows(update), ...install, ...connectionRows(state), ...sourceRows(state, language)];
   return rows.map(row => {
     const waits = row.cmd && running ? ' ' + translate(language, 'upd_after_game') : '';
     return {

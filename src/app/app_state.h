@@ -59,6 +59,8 @@ struct App {
     release::Release release;
     std::string release_refused;     // so each new refusal is logged only once
     bool updating_launcher = false;
+    bool restart_after_job = false;  // the new launcher is in place and takes over once the game-folder job ends
+    std::string install_problem;     // no_place failed: the launcher runs where it was started (the page says so)
     std::string update_error;
     bool checked_online = false;
     std::string server;              // launcher.json, or empty

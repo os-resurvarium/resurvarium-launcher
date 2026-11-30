@@ -23,6 +23,11 @@ struct Facts {
 // a failed update or repair kept the previous release whole; missing or different game files are named, not blocking.
 std::string of(const Facts& facts);
 
+// Whether pending work may start by itself (before Repairs is asked): never while a failure is shown, the folder it
+// is built from moved (the player chooses), or a newer launcher is offered (its update comes first: its proxy and its
+// rules are what the folder is brought to); a click always may.
+bool may_start_by_itself(bool asked, bool failure_shown, bool source_moved, bool launcher_update);
+
 // The same pending work starts by itself once per launcher start: a repair that failed, or whose result something
 // undoes (an antivirus taking the proxy), never runs again at every check. The player's click always starts one.
 class Repairs {

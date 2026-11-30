@@ -42,6 +42,9 @@ Result remove(const std::filesystem::path& folder);
 Result self_test(const std::filesystem::path& folder, const Config& config, const std::string& proxy_sha256,
                  unsigned timeout_ms = 60000);
 
+// The folder's vostok_scaleform.dll is this launcher's proxy (`proxy_sha256`), not an older one or the game's.
+bool proxy_current(const std::filesystem::path& folder, const std::string& proxy_sha256);
+
 // The game starts from the folder: its exe, the proxy and the original DLL the proxy forwards to are there.
 bool in_place(const std::filesystem::path& folder);
 

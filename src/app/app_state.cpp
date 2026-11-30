@@ -117,7 +117,8 @@ std::string state_json() {
            ",\"game\":" + game + ",\"setup\":" + setup + ",\"update\":" + update + ",\"settings\":" + options +
            ",\"patch\":" + patch + ",\"links\":" + links + ",\"source\":" + moved +
            ",\"connection\":" + connection_json() + ",\"verified\":" + verified + ",\"problem_info\":" + about +
-           ",\"art\":" + flag(app.index && !app.index->empty()) + "}";
+           ",\"art\":" + flag(app.index && !app.index->empty()) + ",\"install\":" + json::quote(app.install_problem) +
+           "}";
 }
 
 entries::Choice connection_choice() {

@@ -65,6 +65,9 @@ void test_the_rule() {
     expect(phase::of(facts) == "busy", "another launcher holding the folder reads as busy, never as setup");
     facts.busy = false;
     expect(phase::of(facts) == "setup", "a folder not set up yet: setup");
+    expect(!phase::may_start_by_itself(false, false, false, true) && phase::may_start_by_itself(true, false, false, true) &&
+               phase::may_start_by_itself(false, false, false, false) && !phase::may_start_by_itself(false, true, false, false),
+           "while a newer launcher is offered no game-folder job starts by itself (its update comes first); a click may");
     phase::Repairs repairs;
     expect(repairs.allow("3 0 game/resources.01.db") && !repairs.allow("3 0 game/resources.01.db") &&
                repairs.allow("1 0 game/binaries/x64/vostok_scaleform.dll"),
@@ -126,6 +129,9 @@ void test_a_failed_update_leaves_play_open(const fs::path& root) {
            "the folder is still the previous release, whole");
     expect(phase_after(request_for(source, folder, nullptr), hashes) == "ready",
            "Play stays open on it (the failure is shown, not retried at every check)");
+    expect(runtime_files::proxy_current(folder, core::sha256_hex("the proxy")) &&
+               !runtime_files::proxy_current(folder, core::sha256_hex("a newer proxy")),
+           "the runtime's self-test waits for this launcher's own proxy (an older one fails it for nothing)");
     fs::remove(folder / L"game" / L"binaries" / L"x64" / L"vostok_scaleform_orig.dll", error);
     expect(phase_after(request_for(source, folder, nullptr), hashes) == "update",
            "without the original DLL the game cannot start: Play blocked, Update offered");

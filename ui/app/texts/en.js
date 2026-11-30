@@ -3,6 +3,8 @@ export const EN = {
   upd_launcher: 'Launcher update available: version {v}', upd_mods: 'Client mods update available',
   upd_now: 'Update', upd_launcher_busy: 'Updating the launcher… it restarts by itself.',
   upd_mods_busy: 'Updating client mods…', upd_after_game: 'Close the game to update.',
+  install_no_place: 'The launcher could not install itself: Windows gave no folder for programs. It runs from where you started it; nothing is missing for playing.',
+  install_failed: 'The launcher could not install itself and runs from where you started it; nothing is missing for playing. Details in the logs.',
   upd_failed: 'Update failed ({e}). Try again later; details are in the logs folder.',
   patch_checking: 'Preparing the visual patch…', patch_ready: 'Visual patch ready: it is used when you press Play.',
   patch_plain: 'The game starts without it. Details: Settings, Open logs folder (session\\launcher.log).',

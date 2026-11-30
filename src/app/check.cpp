@@ -200,7 +200,9 @@ void work_on_folder(const Inputs& inputs, Found* found) {
         }
         // also on a folder with work left: Play stays open on it (phase.h), so its runtime is proven too; not while an
         // old game runs: the self-test would start a second copy beside it
-        if (found->startable && found->build_ok && !found->stuck && found->problem.empty()) {
+        // and only with this launcher's own proxy in place: before its update the self-test would fail once for nothing
+        bool proxy_current = runtime_files::proxy_current(found->folder, resources::proxy_sha256());
+        if (found->startable && proxy_current && found->build_ok && !found->stuck && found->problem.empty()) {
             prepare_start(inputs, *found);
         }
     }
@@ -405,7 +407,8 @@ void apply(Found* found) {
     bool asked = app.start_job_after_check;
     app.start_job_after_check = false;
     phase::Facts facts = facts_of(*found);
-    facts.may_repair = asked || (app.problem.empty() && !found->pending.source_moved);
+    facts.may_repair = phase::may_start_by_itself(asked, !app.problem.empty(), found->pending.source_moved,
+                                                  launcher_update_available());
     app.phase = phase::of(facts);
     if (app.phase == "update" && !asked && !app.repairs.allow(pending_state(found->pending))) {
         facts.may_repair = false;

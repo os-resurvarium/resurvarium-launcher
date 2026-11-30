@@ -54,6 +54,14 @@ test('the status line names the setup\'s size and the free space', () => {
   assert.equal(statusLines(state('update'), 'en').detail, '4 files to update from your game files.');
 });
 
+test('a launcher that could not install itself says so above Play, with the logs', () => {
+  const rows = updateRows(state('ready', {install: 'no_place'}), 'en');
+  assert.equal(rows.length, 1);
+  assert.ok(rows[0].warn && rows[0].text.startsWith('The launcher could not install itself'), rows[0].text);
+  assert.equal(rows[0].action.cmd, 'open_logs');
+  assert.equal(updateRows(state('ready'), 'en').length, 0);
+});
+
 test('another launcher holding the folder is said plainly and blocks Play; a failed job leaves Play open', () => {
   assert.deepEqual(playButton('busy', null), {label: 'wait', disabled: true, alert: false});
   assert.equal(playCommand('busy'), '');

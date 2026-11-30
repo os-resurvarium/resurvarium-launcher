@@ -272,6 +272,12 @@ void apply(Done* done) {
         return;
     }
     app.job.clear();
+    if (app.restart_after_job) {
+        log_line("game folder: " + done->name + " ended (" + (done->result.ok ? "done" : "not done") +
+                 "): the updated launcher starts");
+        DestroyWindow(app.window);  // the new launcher waits for this process, then takes over
+        return;
+    }
     if (done->name == "move_cleanup") {
         forget_move();
         if (!done->note.empty()) {
@@ -305,8 +311,9 @@ void apply(Done* done) {
     check::start();  // the same check as at start: the phase, then the runtime (written last, once all is in place)
 }
 
+// Also while a game-folder job runs: the new launcher is downloaded meanwhile and takes over once the job is done.
 void update_launcher() {
-    if (app.game || app.updating_launcher || !app.job.empty() || !launcher_update_available()) {
+    if (app.game || app.updating_launcher || !launcher_update_available()) {
         return;
     }
     app.updating_launcher = true;
@@ -325,6 +332,13 @@ void update_launcher() {
 void apply_launcher_update(std::string* error) {
     std::unique_ptr<std::string> owner(error);
     app.updating_launcher = false;
+    if (error->empty() && !app.job.empty()) {
+        log_line("launcher updated to " + app.release.launcher_version + ": the new one starts once the " + app.job +
+                 " of the game folder is done");
+        app.restart_after_job = true;  // a swap or a move is never cut short
+        ui::send_state();
+        return;
+    }
     if (error->empty()) {
         log_line("launcher updated to " + app.release.launcher_version + ": the new one starts");
         DestroyWindow(app.window);  // the new launcher waits for this process, then takes over

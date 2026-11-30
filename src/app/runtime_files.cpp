@@ -147,6 +147,10 @@ Result self_test(const fs::path& folder, const Config& config, const std::string
     return Result::success();
 }
 
+bool proxy_current(const fs::path& folder, const std::string& proxy_sha256) {
+    return files::hash_file(in(folder, PROXY), [](long long) { return true; }) == proxy_sha256;
+}
+
 bool in_place(const fs::path& folder) {
     return files::size_of(folder / L"game" / L"binaries" / L"x64" / L"survarium.exe") > 0 &&
            files::size_of(in(folder, PROXY)) > 0 && files::size_of(in(folder, ORIGINAL)) > 0;

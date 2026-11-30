@@ -30,6 +30,10 @@ std::string of(const Facts& facts) {
     return facts.startable ? "ready" : "update";
 }
 
+bool may_start_by_itself(bool asked, bool failure_shown, bool source_moved, bool launcher_update) {
+    return asked || (!failure_shown && !source_moved && !launcher_update);
+}
+
 bool Repairs::allow(const std::string& pending_state) {
     return tried.insert(pending_state).second;
 }

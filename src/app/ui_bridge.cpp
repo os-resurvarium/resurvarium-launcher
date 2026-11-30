@@ -204,7 +204,7 @@ void on_message(const std::string& message) {
         save_settings(message);
     } else if (command == "update_mods" && idle) {
         check::start(true);
-    } else if (command == "update_launcher" && app.job.empty()) {
+    } else if (command == "update_launcher") {  // a game-folder job never holds it back (jobs::update_launcher)
         jobs::update_launcher();
     } else if (command == "refresh") {
         check::refresh_server();

@@ -82,17 +82,53 @@ int run_uninstall() {
     return done.ok ? 0 : 1;
 }
 
-// True when this process should end.
+// The value after `option` on the command line, or empty.
+std::wstring option_value(const wchar_t* option) {
+    int count = 0;
+    LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &count);
+    std::wstring value;
+    for (int index = 1; index + 1 < count && arguments; index++) {
+        if (wcscmp(arguments[index], option) == 0) {
+            value = arguments[index + 1];
+        }
+    }
+    LocalFree(arguments);
+    return value;
+}
+
+void clean_chain(const fs::path& root) {
+    std::string note = self_install::remove_chain(root, own_exe());
+    if (!note.empty()) {
+        log_line("self-install: " + note);
+    }
+}
+
+// True when this process should end. Runs where it was started when it must not install (it is the copy an install
+// started, or Windows gave no folder for programs): never a copy of a copy.
 bool install_and_hand_over(HANDLE& single) {
     self_install::Places places = self_install::standard();
     fs::path exe = own_exe();
-    if (has_option(L"--no-install") || self_install::is_installed(places, exe)) {
+    bool handed_over = has_option(self_install::HANDED_OVER);
+    if (handed_over) {
+        std::wstring below = option_value(self_install::CLEAN_BELOW);
+        if (!below.empty() && self_install::usable(below)) {
+            clean_chain(below);  // what an older launcher's install loop left where this one was started
+        }
+    }
+    if (has_option(L"--no-install") || handed_over || self_install::is_installed(places, exe)) {
+        if (self_install::repair_entries(places, exe, LAUNCHER_VERSION)) {
+            log_line("self-install: the uninstall entry and the shortcuts point at " +
+                     core::narrow(places.program_folder.wstring()) + " again");
+        }
         return false;
     }
+    fs::path root = self_install::chain_root(exe.parent_path());
     Result installed = self_install::install(places, exe, LAUNCHER_VERSION);
     if (!installed.ok) {
         log_line("the launcher could not install itself, it runs from " + core::narrow(exe.wstring()) + ": " +
                  installed.detail);
+        app.install_problem = installed.problem == "install_no_place" ? "no_place" : "failed";
+        clean_chain(exe.parent_path());  // only below its own folder: it runs from there
         return false;
     }
     log_line("the launcher installed itself in " + core::narrow(places.program_folder.wstring()));
@@ -101,7 +137,12 @@ bool install_and_hand_over(HANDLE& single) {
         single = nullptr;
     }
     fs::path target = self_install::installed_exe(places);
-    std::wstring command = L"\"" + target.wstring() + L"\"";
+    std::wstring root_text = root.wstring();
+    if (!root_text.empty() && root_text.back() == L'\\') {
+        root_text += L'.';  // "F:\" would end in \", which the command line reads as a quote
+    }
+    std::wstring command = L"\"" + target.wstring() + L"\" " + self_install::HANDED_OVER + L" " +
+                           self_install::CLEAN_BELOW + L" \"" + root_text + L"\"";
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION process{};
     if (CreateProcessW(target.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
