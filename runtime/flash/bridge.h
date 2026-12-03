@@ -36,6 +36,8 @@ struct Functions {
     void (*set_int)(Value*, int) = nullptr;
     unsigned (*array_size)(const Value*) = nullptr;
     void (*get_element)(const Value*, unsigned, Value*) = nullptr;
+    void (*create_object)(void* movie, Value* out) = nullptr;
+    void (*push_back)(Value* array, Value* element) = nullptr;
 };
 
 extern Functions api;

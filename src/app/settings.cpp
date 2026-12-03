@@ -121,6 +121,8 @@ Settings load() {
             values.voice = valid_voice(value) ? value : "auto";
         } else if (key == "hide") {
             values.hide = value != "0";
+        } else if (key == "steam") {
+            values.steam = value == "1";
         } else if (key == "visual_patch") {
             values.visual_patch = value == "1";
         } else if (key == "ui_lang") {
@@ -162,6 +164,7 @@ Result save(const Settings& values) {
     out << "installed_release = " << values.installed_release << "\n";
     out << "voice = " << values.voice << "\n";
     out << "hide = " << (values.hide ? "1" : "0") << "\n";
+    out << "steam = " << (values.steam ? "1" : "0") << "\n";
     out << "visual_patch = " << (values.visual_patch ? "1" : "0") << "\n";
     out << "ui_lang = " << values.ui_lang << "\n";
     // a value equal to the build's default is left out, also when an older launcher.cfg still holds it

@@ -8,6 +8,8 @@
 #include <shlwapi.h>
 #include <wrl.h>
 
+#include <thread>
+
 #include "WebView2.h"
 #include "../core.h"
 #include "account.h"
@@ -19,6 +21,9 @@
 #include "owned.h"
 #include "play.h"
 #include "resources.h"
+#include "self_install.h"
+#include "steam_option.h"
+#include "window.h"
 
 namespace fs = std::filesystem;
 using Microsoft::WRL::Callback;
@@ -113,6 +118,39 @@ void propose_move(const relocation::Plan& plan) {
              ",\"free_bytes\":" + std::to_string(plan.free_bytes) + "}");
 }
 
+// The Steam connection's checkbox (steam_option.h), asked on the page first. Without Steam and the game it is only the
+// setting; with them Steam closes for the change, which can take a minute, so it runs beside the window, which gets the
+// outcome as WM_APP_STEAM and keeps the setting only then.
+void steam_connect(bool on) {
+    app.steam_error.clear();
+    if (!app.steam_available) {
+        app.settings.steam = on;
+        settings::save(app.settings);
+        send_state();
+        return;
+    }
+    app.steam_busy = true;
+    app.steam_wanted = on;
+    send_state();
+    // the installed launcher, the one Steam finds again after updates; this exe only when none is installed
+    fs::path launcher = self_install::installed_exe(self_install::standard());
+    std::error_code error;
+    if (!fs::exists(launcher, error)) {
+        wchar_t exe[MAX_PATH * 4] = {};
+        GetModuleFileNameW(nullptr, exe, MAX_PATH * 4);
+        launcher = exe;
+    }
+    HWND window = app.window;
+    fs::path remembered_file = settings::data_folder() / L"steam_own_options.txt";
+    std::thread([window, launcher, on, remembered_file] {
+        steam_option::Remembered remembered = steam_option::load_remembered(remembered_file);
+        Result done = steam_option::connect(on, launcher, remembered);
+        steam_option::save_remembered(remembered_file, remembered);
+        log_line(std::string("Steam connection ") + (on ? "on" : "off") + ": " + (done.ok ? "done" : done.detail));
+        deliver(window, WM_APP_STEAM, new std::string(done.ok ? "" : done.problem));
+    }).detach();
+}
+
 void save_settings(const std::string& message) {
     std::string voice = json::string_field(message, "voice", app.settings.voice);
     if (settings::valid_voice(voice)) {  // it reaches the game's command line and two settings files
@@ -200,6 +238,8 @@ void on_message(const std::string& message) {
     } else if (command == "check_connection" && idle) {
         app.check_connection = true;
         check::start();
+    } else if (command == "steam_connect" && !app.steam_busy && !app.game && !app.started_by_steam) {
+        steam_connect(json::bool_field(message, "on", app.settings.steam));
     } else if (command == "save") {
         save_settings(message);
     } else if (command == "update_mods" && idle) {

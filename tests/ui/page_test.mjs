@@ -168,6 +168,38 @@ expect(page.node('modal').classList.contains('hidden') && page.sent.length === s
 page.send({type: 'server', data: JSON.stringify({players: {online: 3}})});
 expect(page.node('modal').classList.contains('hidden'), 'a good server text is taken as it is');
 
+// Steam connection: off by default; with Steam and the game, ticking it asks first (Steam restarts) and shows the change
+// only once it took; without them it is just the setting; it says why a change did not take
+const steamState = (settings) => state('ready', {settings: {voice: 'auto', hide: true, visual_patch: false, ui_lang: 'en', ...settings}});
+page.send(steamState({steam: false, steam_available: true}));
+const steamBox = page.node('set_steam');
+expect(!steamBox.checked && !steamBox.disabled, 'Steam connection: off by default, can be ticked');
+const steamBefore = page.sent.length;
+steamBox.checked = true;
+steamBox.onchange();
+expect(!page.node('modal').classList.contains('hidden') && page.text('modal_yes') === page.texts.en.steam_ask_yes &&
+       !steamBox.checked && page.sent.length === steamBefore, 'ticked with Steam: asked first, nothing sent, box not ticked yet');
+page.node('modal_yes').onclick();
+expect(page.sent.at(-1).cmd === 'steam_connect' && page.sent.at(-1).on === true, 'Restart Steam: the connection is asked for');
+page.send(steamState({steam: false, steam_available: true, steam_busy: true}));
+expect(steamBox.disabled && page.text('steam_note') === page.texts.en.steam_busy, 'while Steam restarts: locked, says so');
+page.send(steamState({steam: false, steam_available: true, steam_error: 'steam_game'}));
+expect(page.text('steam_note') === page.texts.en.steam_error_steam_game, 'a change that did not take says why');
+page.send(steamState({steam: true, steam_available: true, started_by_steam: true}));
+expect(steamBox.checked && steamBox.disabled && page.text('steam_note') === page.texts.en.steam_from_steam,
+       'started by Steam: locked');
+page.send(steamState({steam: false, steam_available: false}));
+steamBox.checked = true;
+steamBox.onchange();
+expect(page.sent.at(-1).cmd === 'steam_connect' && page.sent.at(-1).on === true && page.node('modal').classList.contains('hidden'),
+       'without Steam and the game: no question, just the setting');
+
+// the online list: a match shows its time left (counted down from the list's arrival), a match without a clock shows none
+page.send({type: 'players', data: JSON.stringify({total: 2, players: [
+  {name: 'Zed', where: 'match', map: 'Rudnya (Day)', mode: 1, left: 462}, {name: 'Bob', where: 'match', map: 'Pit', mode: 7, left: null}]})});
+const placeOf = index => page.node('pl_rows').children[index].children[1].textContent;
+expect(placeOf(0).endsWith(' · 7:42 left') && placeOf(1) === 'PvE · Pit', 'a match row shows its time left, a match without a clock none');
+
 for (const language of Object.keys(page.texts)) {
   // mode and league names are the game's own English names (shared through the English table)
   const missing = Object.keys(page.texts.en).filter(key => !/^(mode|league)_/.test(key) && !(key in page.texts[language]));

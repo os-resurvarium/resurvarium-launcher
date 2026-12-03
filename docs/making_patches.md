@@ -103,6 +103,8 @@ The proxy reads `runtime.cfg` beside itself (`game\binaries\x64`); without it th
 | `launcher`, `checked` | the launcher's exe, and when it last checked the files (unix seconds) |
 | `stale_check`, `stale_after_hours` | `1`: a direct start longer than `stale_after_hours` (default 24) after the last check opens the launcher instead |
 | `texts` | the packages' texts file (`key<TAB>text` per line); the launcher does not write it yet: add it by hand |
+| `steam` | `1`: the game starts Steam itself (shown as played, the overlay) and syncs its achievements, a Steam counter never lowered |
+| `match_cost_N` | the server's running cost by item, in parts: the lobby's match cost box shows each loadout's cost |
 
 ## Testing
 

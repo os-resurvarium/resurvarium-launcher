@@ -2,7 +2,7 @@
 import {send} from './bridge.js';
 import {ask, tell} from './dialog.js';
 import {byId, setText} from './dom.js';
-import {t} from './i18n.js';
+import {hasText, t} from './i18n.js';
 import {connectionLine, movePlanText} from './notices.js';
 import {page} from './store.js';
 
@@ -16,7 +16,8 @@ export function closeSettings() {
 
 // Must match ui_bridge.cpp save_settings.
 function currentSettings() {
-  return {voice: byId('set_voice').value, hide: byId('set_hide').checked, visual_patch: byId('set_patch').checked,
+  return {voice: byId('set_voice').value, hide: byId('set_hide').checked,
+          visual_patch: byId('set_patch').checked,
           entry: byId('set_entry').value || 'auto', ui_lang: page.lang};
 }
 
@@ -40,10 +41,36 @@ export function renderSettings(state) {
   byId('b_folder').disabled = phase === 'working' || phase === 'running';
   byId('b_repair').disabled = !state.game.installed || ['working', 'running', 'checking'].includes(phase);
   byId('set_hide').checked = Boolean(state.settings.hide);
+  renderSteam(state.settings, phase);
   byId('set_patch').checked = Boolean(state.settings.visual_patch);
   byId('set_patch').disabled = phase === 'running';  // a change applies at the next start
   setText('set_about', t('about', {v: state.version}));
   renderConnection(state);
+}
+
+// Steam connection: the checkbox shows the setting; while Steam closes for a change it waits, and a change that did not
+// take says why. Locked while Steam started the launcher (Steam is not closed under the game it counts as running).
+function renderSteam(settings, phase) {
+  const box = byId('set_steam');
+  box.checked = Boolean(settings.steam);
+  box.disabled = Boolean(settings.steam_busy) || phase === 'running' || Boolean(settings.started_by_steam);
+  const note = settings.steam_busy ? 'steam_busy' : settings.steam_error ? 'steam_error_' + settings.steam_error :
+    settings.started_by_steam ? 'steam_from_steam' : 'steam_hint';
+  setText('steam_note', hasText(note) ? t(note) : t('steam_error_steam_config'));
+}
+
+// Ticked or unticked: with Steam and the game it is asked first (Steam restarts and may sign the player out), and the
+// box shows the change only once it took; without them it is just the setting.
+function changeSteam() {
+  const box = byId('set_steam');
+  const on = box.checked;
+  box.checked = !on;
+  if (!page.state.settings.steam_available) {
+    send('steam_connect', {on});
+    return;
+  }
+  const kind = on ? 'on' : 'off';
+  ask(t('steam_ask_' + kind + '_title'), t('steam_ask_' + kind + '_text'), t('steam_ask_yes'), () => send('steam_connect', {on}));
 }
 
 // The way into the server: shown once the release lists entries (never for someone's own server).
@@ -84,6 +111,7 @@ export function wireSettings() {
   byId('b_recheck').onclick = () => send('recheck');
   byId('b_connection').onclick = () => send('check_connection');
   byId('b_repair').onclick = () => send('repair');
+  byId('set_steam').onchange = changeSteam;
   for (const id of ['set_voice', 'set_hide', 'set_patch', 'set_entry']) {
     byId(id).onchange = saveSettings;
   }

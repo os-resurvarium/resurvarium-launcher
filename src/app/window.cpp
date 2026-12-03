@@ -11,6 +11,7 @@
 #include "json.h"
 #include "play.h"
 #include "resource.h"
+#include "steam_option.h"
 #include "ui_bridge.h"
 
 namespace window {
@@ -84,6 +85,17 @@ LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wparam, LPARAM lpar
         case WM_APP_JOB:
             jobs::apply(reinterpret_cast<jobs::Done*>(lparam));
             return 0;
+        case WM_APP_STEAM: {  // the Steam connection's change ended: kept only when Steam's files took it
+            std::unique_ptr<std::string> error(reinterpret_cast<std::string*>(lparam));
+            app.steam_busy = false;
+            app.steam_error = *error;
+            if (error->empty()) {
+                app.settings.steam = app.steam_wanted;
+                settings::save(app.settings);
+            }
+            ui::send_state();
+            return 0;
+        }
         case WM_APP_ACCOUNT:
             account::apply(reinterpret_cast<account::Reply*>(lparam));
             return 0;

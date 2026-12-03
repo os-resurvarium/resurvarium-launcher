@@ -13,6 +13,7 @@
 #include "jobs.h"
 #include "release.h"
 #include "self_install.h"
+#include "steam_option.h"
 #include "ui_bridge.h"
 #include "uninstall.h"
 #include "version.h"
@@ -45,6 +46,48 @@ fs::path game_folder(const settings::Settings& values) {
     return values.install_path.empty() ? fs::path() : fs::u8path(values.install_path);
 }
 
+// The question before Steam is closed at uninstall, in the launcher's language (ui_language).
+struct SteamTexts {
+    const wchar_t* restore_title;
+    const wchar_t* restore_change;
+    const wchar_t* warning;  // Steam may not keep the player signed in
+};
+
+const SteamTexts& steam_texts() {
+    static const SteamTexts en{
+        L"Give Steam's Play button back to the game?",
+        L"Steam's Play button for Survarium still opens the launcher you removed.",
+        L"Steam closes for a moment and starts again. It may sign you out of your Steam account: have your Steam "
+        L"password and Steam Guard code at hand."};
+    static const SteamTexts ru{
+        L"Вернуть кнопку «Играть» в Steam игре?",
+        L"Кнопка «Играть» для Survarium в Steam всё ещё открывает удалённый лаунчер.",
+        L"Steam ненадолго закроется и снова запустится. Он может выйти из вашей учётной записи Steam: держите под "
+        L"рукой пароль Steam и код Steam Guard."};
+    static const SteamTexts uk{
+        L"Повернути кнопку «Грати» у Steam грі?",
+        L"Кнопка «Грати» для Survarium у Steam досі відкриває видалений лаунчер.",
+        L"Steam ненадовго закриється й знову запуститься. Він може вийти з вашого облікового запису Steam: майте під "
+        L"рукою пароль Steam і код Steam Guard."};
+    std::string language = ui_language();
+    return language == "ru" ? ru : language == "uk" ? uk : en;
+}
+
+// Asked before Steam is closed for its launch option (steam_option::apply): it may not keep the player signed in.
+bool confirm_steam_close(const wchar_t* instruction, const std::wstring& change) {
+    std::wstring content = change + L"\n\n" + steam_texts().warning;
+    TASKDIALOGCONFIG dialog{sizeof(dialog)};
+    dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
+    dialog.dwCommonButtons = TDCBF_YES_BUTTON | TDCBF_NO_BUTTON;
+    dialog.nDefaultButton = IDNO;
+    dialog.pszMainIcon = TD_WARNING_ICON;
+    dialog.pszWindowTitle = L"Resurvarium Launcher";
+    dialog.pszMainInstruction = instruction;
+    dialog.pszContent = content.c_str();
+    int chosen = 0;
+    return SUCCEEDED(TaskDialogIndirect(&dialog, &chosen, nullptr, nullptr)) && chosen == IDYES;
+}
+
 // --uninstall comes from Windows' installed apps.
 int run_uninstall() {
     settings::Settings values = settings::load();
@@ -60,7 +103,12 @@ int run_uninstall() {
     dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     dialog.pszWindowTitle = L"Resurvarium Launcher";
     dialog.pszMainInstruction = L"Uninstall the Resurvarium Launcher?";
-    dialog.pszContent = L"Its settings, logs and downloaded packages are removed.";
+    bool steam_play = steam_option::ours_set();
+    std::wstring content = L"Its settings, logs and downloaded packages are removed.";
+    if (steam_play) {
+        content += L"\nSteam's Play button for Survarium starts the game as before.";
+    }
+    dialog.pszContent = content.c_str();
     dialog.pButtons = buttons;
     dialog.cButtons = folder.empty() ? 1 : 2;
     int chosen = 0;
@@ -68,8 +116,22 @@ int run_uninstall() {
         return 1;
     }
     std::vector<std::string> notes;
+    // read before the data folder goes: the player's own launch options ours replaced come back with Steam's Play button
+    fs::path remembered_file = settings::data_folder() / L"steam_own_options.txt";
+    steam_option::Remembered remembered = steam_option::load_remembered(remembered_file);
     Result done = uninstall::run(self_install::standard(), own_exe(), folder, settings::data_folder(), chosen == 1001,
                                  notes);
+    // after the rest: a stopped uninstall leaves Steam's Play button working with the launcher
+    Result steam = Result::success();
+    if (done.ok && steam_play) {
+        bool restore = !steam_option::steam_running() ||
+                       confirm_steam_close(steam_texts().restore_title, steam_texts().restore_change);
+        steam = restore ? steam_option::connect(false, fs::path(), remembered)
+                        : Result::failure("steam_kept", "Survarium's launch option in Steam stays");
+    }
+    if (!steam.ok) {
+        notes.push_back(steam.detail + ": clear it in Steam (Survarium > Properties > Launch options)");
+    }
     std::wstring text = done.ok ? L"The Resurvarium Launcher was removed." : L"The uninstall stopped: " +
                                                                                  core::widen(done.detail);
     for (const std::string& note : notes) {
@@ -164,6 +226,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
         MessageBoxW(nullptr, L"Windows' COM could not start for the launcher.", L"Resurvarium Launcher", MB_ICONERROR);
         return 1;
     }
+    app.settings = settings::load();  // the language of the questions before the window
     HANDLE single = CreateMutexW(nullptr, TRUE, SINGLE_INSTANCE);
     bool another = GetLastError() == ERROR_ALREADY_EXISTS;
     if (has_option(L"--uninstall")) {
@@ -188,6 +251,8 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
     }
     app.instance = instance;
     app.settings = settings::load();
+    app.steam_available = steam_option::available();
+    app.started_by_steam = steam_option::started_by_steam();
     app.trouble = reach::trouble_from(app.settings.lobby_trouble);
     jobs::recover_move();  // before the first check: the setting must point at the one complete game folder
     app.window = window::create(instance, show);

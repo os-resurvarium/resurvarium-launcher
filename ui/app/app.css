@@ -191,6 +191,7 @@ img[data-icon]:not([src]) { display: none; }  /* no game files: no icon */
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > span { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--amber); }
 .field small { color: var(--ash); font-size: 12px; }
+.hint { display: block; color: var(--ash); font-size: 12px; margin-top: -4px; }
 .field select { height: 36px; padding: 0 8px; background: var(--night); border: 1px solid var(--line); border-radius: 4px; }
 .row { display: flex; gap: 8px; align-items: center; }
 .row code { flex: 1; min-width: 0; padding: 8px 10px; background: var(--night); border: 1px solid var(--line); border-radius: 4px;

@@ -103,33 +103,6 @@ std::wstring registry_string(HKEY root, const wchar_t* key, const wchar_t* value
     return buffer;
 }
 
-// Steam's library folders: Steam itself and every "path" in steamapps\libraryfolders.vdf.
-std::vector<fs::path> steam_libraries() {
-    std::vector<fs::path> libraries;
-    std::wstring steam = registry_string(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath");
-    if (steam.empty()) {
-        return libraries;
-    }
-    fs::path steam_path = fs::path(steam).make_preferred();
-    libraries.push_back(steam_path);
-    std::string vdf = core::read_file(steam_path / L"steamapps" / L"libraryfolders.vdf");
-    size_t at = 0;
-    while ((at = vdf.find("\"path\"", at)) != std::string::npos) {
-        size_t open = vdf.find('"', at + 6);
-        size_t close = open == std::string::npos ? open : vdf.find('"', open + 1);
-        if (close == std::string::npos) {
-            break;
-        }
-        std::string path = vdf.substr(open + 1, close - open - 1);
-        for (size_t slash = path.find("\\\\"); slash != std::string::npos; slash = path.find("\\\\", slash + 1)) {
-            path.erase(slash, 1);  // the file escapes backslashes
-        }
-        libraries.push_back(fs::u8path(path));
-        at = close + 1;
-    }
-    return libraries;
-}
-
 bool same_file(const fs::path& left, const fs::path& right) {
     std::error_code ignored;
     return fs::equivalent(left, right, ignored);
@@ -156,6 +129,33 @@ void copy_matching(const fs::path& folder, const std::vector<std::wstring>& exte
 }
 
 }  // namespace
+
+// Steam's library folders: Steam itself and every "path" in steamapps\libraryfolders.vdf.
+std::vector<fs::path> steam_libraries() {
+    std::vector<fs::path> libraries;
+    std::wstring steam = registry_string(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath");
+    if (steam.empty()) {
+        return libraries;
+    }
+    fs::path steam_path = fs::path(steam).make_preferred();
+    libraries.push_back(steam_path);
+    std::string vdf = core::read_file(steam_path / L"steamapps" / L"libraryfolders.vdf");
+    size_t at = 0;
+    while ((at = vdf.find("\"path\"", at)) != std::string::npos) {
+        size_t open = vdf.find('"', at + 6);
+        size_t close = open == std::string::npos ? open : vdf.find('"', open + 1);
+        if (close == std::string::npos) {
+            break;
+        }
+        std::string path = vdf.substr(open + 1, close - open - 1);
+        for (size_t slash = path.find("\\\\"); slash != std::string::npos; slash = path.find("\\\\", slash + 1)) {
+            path.erase(slash, 1);  // the file escapes backslashes
+        }
+        libraries.push_back(fs::u8path(path));
+        at = close + 1;
+    }
+    return libraries;
+}
 
 std::string for_support(const std::string& user_cfg_text) {
     std::string out;

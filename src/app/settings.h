@@ -19,6 +19,9 @@ struct Settings {
     std::string move_from;
     std::string voice = "auto";  // auto: the language the original launcher stored
     bool hide = true;
+    // Steam connection (steam_option.h), off until the player ticks it: Steam's Play button opens the launcher, the game
+    // shows as played on Steam and unlocks its Steam achievements (runtime steam.cpp)
+    bool steam = false;
     bool visual_patch = false;
     std::string ui_lang;  // empty: from Windows' language
     // saved only when they differ from the build's defaults, so a later build can move them

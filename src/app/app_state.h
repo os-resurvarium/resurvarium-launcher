@@ -79,6 +79,14 @@ struct App {
     std::shared_ptr<archive::Index> index;
     std::filesystem::path index_folder;
 
+    // Steam connection (steam_option.h): Steam has the game; the checkbox's change runs (Steam closes for it), the value
+    // asked for, and the last change's problem code
+    bool steam_available = false;
+    bool steam_busy = false;
+    bool steam_wanted = false;
+    std::string steam_error;
+    bool started_by_steam = false;  // Steam's Play button started this launcher: Steam is not closed now
+
     std::string profile;             // the card (the server's JSON) or empty
     std::string account_error;       // why the player is signed out: password limit banned expired server
     bool signing_in = false;

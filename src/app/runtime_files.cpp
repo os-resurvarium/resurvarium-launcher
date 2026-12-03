@@ -50,6 +50,9 @@ std::vector<update::Extra> extras(const std::string& proxy_bytes) {
     return {original, proxy};
 }
 
+constexpr size_t MATCH_COST_LINE = 1900;  // the runtime refuses values of 2048 characters and more
+constexpr size_t MATCH_COST_MAX = 65536;  // the whole table: about 2,600 characters in 2026-12
+
 std::string text(const fs::path& folder, const Config& config) {
     std::string out = "# Resurvarium: the runtime's settings, written by the launcher (runtime/core/settings.h)\n";
     out += "game = " + core::narrow((folder / L"game").make_preferred().wstring()) + "\n";
@@ -79,10 +82,37 @@ std::string text(const fs::path& folder, const Config& config) {
     for (const std::string& feature : config.features_off) {
         out += "feature_off = " + feature + "\n";
     }
+    if (config.steam) {
+        out += "steam = 1\n";
+    }
     if (!config.log.empty()) {
         out += "log = " + core::narrow(config.log.wstring()) + "\n";
     }
+    // match_cost_1, _2 ...: whole ';' parts, each line under the runtime's value limit
+    std::string line;
+    int number = 1;
+    size_t start = 0;
+    while (start < config.match_cost.size()) {
+        size_t end = config.match_cost.find(';', start);
+        std::string part = config.match_cost.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        if (!line.empty() && line.size() + 1 + part.size() > MATCH_COST_LINE) {
+            out += "match_cost_" + std::to_string(number++) + " = " + line + "\n";
+            line.clear();
+        }
+        if (part.size() <= MATCH_COST_LINE) {
+            line += (line.empty() ? "" : ";") + part;
+        }
+        start = end == std::string::npos ? config.match_cost.size() : end + 1;
+    }
+    if (!line.empty()) {
+        out += "match_cost_" + std::to_string(number) + " = " + line + "\n";
+    }
     return out;
+}
+
+std::string checked_match_cost(const std::string& table) {
+    bool clean = table.size() <= MATCH_COST_MAX && table.find_first_not_of("0123456789.;=,/m") == std::string::npos;
+    return clean ? table : std::string();
 }
 
 Result write(const fs::path& folder, const Config& config) {

@@ -30,7 +30,12 @@ struct Config {
     std::vector<std::filesystem::path> packages;  // mounted in this order
     std::vector<std::string> features_off;        // runtime features the signed release switches off
     std::filesystem::path log;
+    bool steam = false;      // Steam presence and achievements (runtime features/steam.cpp)
+    std::string match_cost;  // launcher.json match_cost: the lobby's match cost by item (runtime features/match_cost.cpp)
 };
+
+// launcher.json's match_cost when it is only the table's characters and not too long, else "" (nothing is shown).
+std::string checked_match_cost(const std::string& table);
 
 std::string text(const std::filesystem::path& folder, const Config& config);
 

@@ -14,6 +14,7 @@ constexpr UINT WM_APP_JOIN = WM_APP + 5;      // lParam: std::string* (the Join 
 constexpr UINT WM_APP_UPDATED = WM_APP + 6;   // lParam: std::string* (the error; empty = done)
 constexpr UINT WM_APP_PROGRESS = WM_APP + 7;  // lParam: std::string*
 constexpr UINT WM_APP_JOB = WM_APP + 8;       // lParam: jobs::Done*
+constexpr UINT WM_APP_STEAM = WM_APP + 9;     // lParam: std::string* (Start from Steam's error; empty = done)
 
 // The window's thread deletes `payload` after use; deleted here when the window is gone.
 template <typename Payload>

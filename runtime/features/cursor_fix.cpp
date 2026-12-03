@@ -7,6 +7,7 @@
 #include "../core/log.h"
 #include "../core/memory.h"
 #include "../feature.h"
+#include "cursor_clip.h"
 
 namespace runtime::features::cursor_fix {
 namespace {
@@ -31,6 +32,7 @@ bool cursor_hidden = false;
 ULONGLONG cursor_checked = 0;
 
 int WINAPI hide_cursor(BOOL) {
+    cursor_clip::hold();
     ULONGLONG now = GetTickCount64();
     if (cursor_hidden && now - cursor_checked < RECHECK_MS) {
         return -1;
@@ -45,6 +47,7 @@ int WINAPI hide_cursor(BOOL) {
 }
 
 int WINAPI show_cursor(BOOL) {
+    cursor_clip::release();
     cursor_hidden = false;
     return ShowCursor(TRUE);
 }

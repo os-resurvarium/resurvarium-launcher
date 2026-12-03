@@ -8,6 +8,7 @@ import {page} from './store.js';
 const PANES = ['news', 'players', 'stats'];
 const PLAYERS_MS = 20000;  // the list is asked again this often while its tab is open (the server caches it 10 s)
 let playersTimer = 0;
+let clockTimer = 0;  // the matches' time left, redrawn each second while the tab is open
 
 function number(value) {
   return formatNumber(value, page.lang);
@@ -21,9 +22,19 @@ function leagueName(league) {
   return hasText('league_' + league) ? t('league_' + league) : String(league);
 }
 
+// m:ss of a match's time left (the server's `left`, counted down since the list came), '' without a clock
+function leftText(player) {
+  if (typeof player.left !== 'number') {
+    return '';
+  }
+  const seconds = Math.max(0, Math.round(player.left - (Date.now() - (page.playersAt || Date.now())) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return t('match_left', {time: minutes + ':' + String(seconds % 60).padStart(2, '0')});
+}
+
 function whereText(player) {
   if (player.where === 'match') {
-    return [modeName(player.mode), player.map].filter(Boolean).join(' · ');
+    return [modeName(player.mode), player.map, leftText(player)].filter(Boolean).join(' · ');
   }
   if (player.where === 'training') {
     return t('where_training', {map: player.map});
@@ -41,9 +52,11 @@ function showTab(name) {
     setHidden('pane_' + pane, pane !== name);
   }
   clearInterval(playersTimer);
+  clearInterval(clockTimer);
   if (name === 'players') {
     send('players');
     playersTimer = setInterval(() => send('players'), PLAYERS_MS);
+    clockTimer = setInterval(renderPlayers, 1000);
   }
   renderPlayers();
   renderStats();

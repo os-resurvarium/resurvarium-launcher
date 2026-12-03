@@ -102,6 +102,11 @@ std::string state_json() {
                          ",\"signed\":" + flag(app.release.valid) + ",\"launcher\":" + launcher +
                          ",\"mods\":" + mods + ",\"error\":" + json::quote(app.update_error) + "}";
     std::string options = "{\"voice\":" + json::quote(app.settings.voice) + ",\"hide\":" + flag(app.settings.hide) +
+                          ",\"steam\":" + flag(app.settings.steam) +
+                          ",\"steam_available\":" + flag(app.steam_available) +
+                          ",\"steam_busy\":" + flag(app.steam_busy) +
+                          ",\"steam_error\":" + json::quote(app.steam_error) +
+                          ",\"started_by_steam\":" + flag(app.started_by_steam) +
                           ",\"visual_patch\":" + flag(app.settings.visual_patch) +
                           ",\"ui_lang\":" + json::quote(ui_language()) + "}";
     std::string moved = "{\"moved\":" + std::string(flag(pending.source_moved || pending.source_gone)) +
@@ -173,6 +178,8 @@ runtime_files::Config start_config() {
     config.release = app.settings.installed_release;
     config.checked = app.settings.checked;
     config.features_off = app.runtime.features_off;  // what the last check read from the release
+    config.steam = app.settings.steam;
+    config.match_cost = runtime_files::checked_match_cost(json::string_field(app.server, "match_cost"));
     return config;
 }
 

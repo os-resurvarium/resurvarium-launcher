@@ -104,7 +104,8 @@ set(LAUNCHER_LOGIC
     src/app/disk.cpp src/app/file_list.cpp src/app/files.cpp src/app/net.cpp src/app/owned.cpp src/app/prepare.cpp
     src/app/release.cpp src/app/runtime_files.cpp src/app/self_install.cpp src/app/settings.cpp src/app/staging.cpp
     src/app/uninstall.cpp src/app/update.cpp src/app/game.cpp src/app/patches.cpp src/app/entries.cpp
-    src/app/reach.cpp src/app/network.cpp src/app/kept.cpp src/app/relocation.cpp src/app/phase.cpp)
+    src/app/reach.cpp src/app/network.cpp src/app/kept.cpp src/app/relocation.cpp src/app/phase.cpp
+    src/app/steam_option.cpp)
 add_library(launcher_logic STATIC ${LAUNCHER_LOGIC})
 target_link_libraries(launcher_logic PUBLIC resurvarium_core winhttp crypt32 version shell32 ole32 advapi32 ws2_32)
 target_include_directories(launcher_logic PUBLIC ${CMAKE_BINARY_DIR}/generated)
@@ -151,6 +152,13 @@ add_test(NAME config_files COMMAND config_files_test)
 add_executable(owned_test tests/unit/owned_test.cpp runtime/core/settings.cpp runtime/core/text.cpp)
 target_link_libraries(owned_test PRIVATE launcher_logic)
 add_test(NAME owned_folder COMMAND owned_test)
+add_executable(steam_option_test tests/unit/steam_option_test.cpp)
+target_link_libraries(steam_option_test PRIVATE launcher_logic)
+add_test(NAME steam_option COMMAND steam_option_test)
+add_executable(match_cost_test tests/unit/match_cost_test.cpp runtime/core/settings.cpp runtime/core/text.cpp
+    runtime/features/match_cost_table.cpp)
+target_link_libraries(match_cost_test PRIVATE launcher_logic)
+add_test(NAME match_cost COMMAND match_cost_test)
 add_executable(selftest_test tests/integration/selftest_test.cpp)
 target_link_libraries(selftest_test PRIVATE launcher_logic)
 add_dependencies(selftest_test vostok_scaleform resurvarium resurvarium_hook)
@@ -193,6 +201,8 @@ add_test(NAME runtime_settings COMMAND settings_test)
 add_executable(feature_switch_test tests/unit/feature_switch_test.cpp runtime/feature.cpp runtime/core/settings.cpp
                runtime/core/text.cpp runtime/core/log.cpp runtime/core/deferred.cpp)
 add_test(NAME runtime_feature_switch COMMAND feature_switch_test)
+add_executable(cursor_clip_test tests/unit/cursor_clip_test.cpp)
+add_test(NAME runtime_cursor_clip COMMAND cursor_clip_test)
 add_executable(build_gate_test tests/unit/build_gate_test.cpp runtime/core/build.cpp)
 add_test(NAME runtime_build_gate COMMAND build_gate_test)
 # run by tests/replica/replica.py (build.bat --replica): the game-folder logic without a window

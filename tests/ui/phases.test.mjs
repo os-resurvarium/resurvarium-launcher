@@ -140,10 +140,11 @@ test('a file that could not be put in place is named with the reason, in every l
   }
 });
 
+// Only the Steam integration's own settings (keys steam*) name Steam: the game itself may come from anywhere.
 test('the texts name folders and files, never a store', () => {
   for (const language of ['en', 'ru', 'uk']) {
     for (const [key, text] of Object.entries(TEXTS[language])) {
-      assert.ok(!/steam/i.test(text), `${language} ${key}: ${text}`);
+      assert.ok(key.startsWith('steam') || !/steam/i.test(text), `${language} ${key}: ${text}`);
     }
   }
 });

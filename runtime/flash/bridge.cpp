@@ -44,6 +44,8 @@ bool resolve() {
     find(module, api.set_int, "?SetInt@flash_value@survarium@@QEAAXH@Z");
     find(module, api.array_size, "?GetArraySize@flash_value@survarium@@QEBAIXZ");
     find(module, api.get_element, "?GetElement@flash_value@survarium@@QEBAXIPEAU12@@Z");
+    find(module, api.create_object, "?CreateObject@flash_movie@survarium@@QEAAXPEAUflash_value@2@@Z");
+    find(module, api.push_back, "?PushBack@flash_value@survarium@@QEAAXAEAU12@@Z");
     return api.construct && api.destroy && api.set_string && api.is_undefined && api.is_object && api.set_boolean &&
            api.invoke_self && api.get_member && api.get_string && api.set_member && api.get_variable && api.invoke &&
            api.get_file_url;

@@ -93,6 +93,7 @@ const HANDLERS = {
   join_ask: () => ask(t('join_title'), t('join_text'), t('join_yes'), () => send('join_confirm'), () => send('join_cancel')),
   players: message => {
     page.players = parsed(message.data);
+    page.playersAt = Date.now();  // each match's time left counts down from here
     renderPlayers();
   },
 };

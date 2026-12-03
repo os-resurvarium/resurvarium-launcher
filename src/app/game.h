@@ -24,6 +24,8 @@ HANDLE start(const std::filesystem::path& folder, const std::string& server, con
 std::filesystem::path warnings_of(const std::filesystem::path& game_log);
 HANDLE start_logged(const std::filesystem::path& exe, const std::string& server, const std::string& language,
                     const std::filesystem::path& game_log, std::string& error);
+// Steam's library folders: Steam itself and every "path" in steamapps\\libraryfolders.vdf (none without Steam).
+std::vector<std::filesystem::path> steam_libraries();
 // user.cfg's text with `email` as the remembered login (account_name) and without the old account's remember token
 // (account_digest), so the game shows that account and asks its password once. Unchanged when the login is already
 // `email` (letter case ignored) or `email` is no plain address; every other line stays as it is.
